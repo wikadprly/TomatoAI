@@ -24,6 +24,13 @@ const levels = [
     badge: "bg-matang-bg text-matang-text border-matang-border",
     description: "Warna dominan merah merata. Siap dipanen dan dikonsumsi.",
   },
+  {
+    name: "Bukan Tomat",
+    dot: "bg-neutral-400",
+    badge: "bg-neutral-100 text-neutral-700 border-neutral-300",
+    description:
+      "Objek di luar kategori tomat agar tidak dipaksa masuk ke salah satu tingkat kematangan.",
+  },
 ];
 
 const steps = [
@@ -107,20 +114,16 @@ export default function HomePage() {
       <Reveal delay={0.05}>
         <section className="mt-16">
           <h2 className="text-2xl font-bold tracking-tight text-brand-text">
-            Tiga Tingkat Kematangan
+            Kategori Klasifikasi
           </h2>
-          <div className="mt-6 grid gap-4 sm:grid-cols-3">
+          <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {levels.map((level) => (
               <section
                 key={level.name}
                 className="rounded-2xl border border-brand-border bg-white p-6 transition-shadow hover:shadow-sm"
               >
                 <span
-                  className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold ${level.badge}`}
-                >
-                  <span
-                    aria-hidden="true"
-                    className={`h-2 w-2 rounded-full ${level.dot}`}
+                  className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold ${level.badge}`} > <span aria-hidden="true" className={`h-2 w-2 rounded-full ${level.dot}`}
                   />
                   {level.name}
                 </span>

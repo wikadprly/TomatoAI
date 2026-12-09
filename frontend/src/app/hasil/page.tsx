@@ -12,6 +12,7 @@ import ConfidenceGauge from "@/components/ConfidenceGauge";
 import ColorAnalysisCard from "@/components/ColorAnalysisCard";
 import SegmentationPanel from "@/components/SegmentationPanel";
 import HistoryList from "@/components/HistoryList";
+import GuardNotice from "@/components/GuardNotice";
 import {
   clearDetectionHistory,
   deleteHistoryItem,
@@ -317,6 +318,13 @@ export default function HasilPage() {
               </div>
             </div>
           </motion.div>
+
+          {/* Peringatan guard: hasil ada, tetapi belum tervalidasi. */}
+          {currentRecord.result.guard && (
+            <motion.div variants={itemVariants}>
+              <GuardNotice guard={currentRecord.result.guard} />
+            </motion.div>
+          )}
 
           {/* Visual segmentasi: apa yang dilihat model */}
           <motion.div variants={itemVariants}>

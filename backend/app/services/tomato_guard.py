@@ -14,8 +14,18 @@ kelas itu memang tidak dilatih lewat mask tomat.
 Ambang geometri/keyakinan di ``settings`` dikalibrasi pada test set proyek
 (677 gambar, 3 kelas). Ambang lama menolak 98/677 (14,5%) foto tomat sah;
 nilai sekarang diambil dari persentil bawah sebaran metrik sehingga foto tomat
-yang sah --- termasuk close-up yang memenuhi frame --- lolos, sementara mask
-kosong dan bentuk yang jelas bukan satu objek tetap ditolak.
+yang sah --- termasuk close-up yang memenuhi frame --- lolos.
+
+Dua tingkat keyakinan penolakan:
+
+- **Bentuk** (``mask_missing``, ``shape_*``): model tetap dijalankan. Bila
+  prediksi teratas adalah ``bukan_tomat``, gambar memang dikirim sebagai
+  ``bukan_tomat`` (200). Bila model masih menyebut kelas kematangan padahal
+  mask tidak berbentuk tomat, hasilnya dikirim **dengan flag**
+  (``guard.blocks_result``) — UI menandainya sebagai hasil yang belum tervalidasi
+  dan menyarankan foto ulang. Gambar tidak lagi hilang di balik 422.
+- **Keyakinan** (``low_confidence``, ``ambiguous``): tetap 422, karena tidak ada
+  kelas yang bisa dipercaya — menampilkannya berarti menampilkan tebakan.
 
 Setiap penolakan membawa ``code`` dan ``hints`` terstruktur supaya frontend
 bisa menampilkan saran perbaikan yang spesifik, bukan sekadar satu kalimat.
@@ -23,12 +33,20 @@ bisa menampilkan saran perbaikan yang spesifik, bukan sekadar satu kalimat.
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
+
 import cv2
 import numpy as np
 
 from app.core.config import settings
 
-__all__ = ["NotATomatoError", "ensure_tomato", "shape_metrics"]
+__all__ = [
+    "GuardFinding",
+    "GuardReport",
+    "NotATomatoError",
+    "ensure_tomato",
+    "shape_metrics",
+]
 
 
 class NotATomatoError(ValueError):
@@ -72,6 +90,49 @@ class NotATomatoError(ValueError):
             detail["value"] = self.value
             detail["threshold"] = self.threshold
         return detail
+
+
+@dataclass(frozen=True)
+class GuardFinding:
+    """Satu pelanggaran guard yang terdeteksi."""
+
+    code: str
+    message: str
+    hints: list[str] = field(default_factory=list)
+    metric: str | None = None
+    value: float | None = None
+    threshold: float | None = None
+
+
+@dataclass(frozen=True)
+class GuardReport:
+    """Hasil validasi guard untuk satu prediksi.
+
+    Attributes:
+        blocks_result: True bila hasil model tidak layak ditampilkan
+            (keyakinan terlalu rendah/ambigu) dan harus menjadi 422.
+        findings: Pelanggaran bentuk yang terdeteksi (boleh kosong).
+    """
+
+    blocks_result: bool = False
+    findings: tuple[GuardFinding, ...] = ()
+
+    @property
+    def passed(self) -> bool:
+        """True bila tidak ada pelanggaran sama sekali."""
+        return not self.blocks_result and not self.findings
+
+
+def _error_from(finding: GuardFinding) -> NotATomatoError:
+    """Bangun ``NotATomatoError`` dari sebuah temuan."""
+    return NotATomatoError(
+        finding.message,
+        code=finding.code,
+        hints=list(finding.hints),
+        metric=finding.metric,
+        value=finding.value,
+        threshold=finding.threshold,
+    )
 
 
 _HINTS_FRAME = [
@@ -190,111 +251,214 @@ def _periksa_keyakinan(probabilities: dict[str, float]) -> None:
         )
 
 
-def _periksa_bentuk(mask: np.ndarray | None) -> None:
+def _hints_shape() -> list[str]:
+    return list(_HINTS_SHAPE)
+
+
+def _periksa_bentuk(mask: np.ndarray | None) -> list[GuardFinding]:
+    """Periksa geometri mask. Mengembalikan semua pelanggaran, bukan raise.
+
+    Dipanggil setelah model berjalan supaya gambar yang gagal segmentasi tetap
+    mendapat jawaban (``bukan_tomat`` atau hasil bertanda) alih-alih 422 tanpa
+    penjelasan visual.
+    """
     if mask is None:
-        raise NotATomatoError(
-            "Objek tomat tidak terdeteksi. Pastikan foto berisi satu tomat "
-            "di atas latar belakang polos dengan kontras yang cukup.",
-            code="mask_missing",
-            hints=[
-                "Gunakan latar polos: kertas putih, meja kayu terang, atau nampan.",
-                "Hindari latar berwarna sama dengan tomat (mis. kain merah).",
-                "Pastikan tomat tidak tertutup daun atau tangan.",
-            ],
-        )
+        return [
+            GuardFinding(
+                code="mask_missing",
+                message=(
+                    "Objek tomat tidak terdeteksi. Pastikan foto berisi satu tomat "
+                    "di atas latar belakang polos dengan kontras yang cukup."
+                ),
+                hints=[
+                    "Gunakan latar polos: kertas putih, meja kayu terang, atau nampan.",
+                    "Hindari latar berwarna sama dengan tomat (mis. kain merah).",
+                    "Pastikan tomat tidak tertutup daun atau tangan.",
+                ],
+            )
+        ]
 
     m = shape_metrics(mask)
 
     if m["area_ratio"] < settings.MIN_OBJECT_RATIO:
-        raise NotATomatoError(
-            "Objek tomat terlalu kecil atau tidak terdeteksi. "
-            "Dekatkan kamera ke satu tomat.",
-            code="object_too_small",
-            hints=[
-                "Dekatkan kamera sampai tomat memenuhi sekitar setengah frame.",
-                "Pastikan tomat tidak berada di ujung/tepi foto.",
-                *_HINTS_FRAME[1:],
-            ],
-            metric="area_ratio",
-            value=m["area_ratio"],
-            threshold=settings.MIN_OBJECT_RATIO,
-        )
+        return [
+            GuardFinding(
+                code="object_too_small",
+                message=(
+                    "Objek tomat terlalu kecil atau tidak terdeteksi. "
+                    "Dekatkan kamera ke satu tomat."
+                ),
+                hints=[
+                    "Dekatkan kamera sampai tomat memenuhi sekitar setengah frame.",
+                    "Pastikan tomat tidak berada di ujung/tepi foto.",
+                    *_HINTS_FRAME[1:],
+                ],
+                metric="area_ratio",
+                value=m["area_ratio"],
+                threshold=settings.MIN_OBJECT_RATIO,
+            )
+        ]
+
+    findings: list[GuardFinding] = []
 
     if m["area_ratio"] > settings.MAX_OBJECT_RATIO:
-        raise NotATomatoError(
-            "Objek terlalu memenuhi frame. Sisakan latar belakang polos "
-            "agar tomat bisa dikenali.",
-            code="object_too_large",
-            hints=_HINTS_CLOSE,
-            metric="area_ratio",
-            value=m["area_ratio"],
-            threshold=settings.MAX_OBJECT_RATIO,
+        findings.append(
+            GuardFinding(
+                code="object_too_large",
+                message=(
+                    "Objek terlalu memenuhi frame. Sisakan latar belakang polos "
+                    "agar tomat bisa dikenali."
+                ),
+                hints=_HINTS_CLOSE,
+                metric="area_ratio",
+                value=m["area_ratio"],
+                threshold=settings.MAX_OBJECT_RATIO,
+            )
         )
 
     if m["circularity"] < settings.MIN_CIRCULARITY:
-        raise NotATomatoError(
-            "Bentuk objek tidak menyerupai tomat (tidak cukup bulat).",
-            code="shape_not_round",
-            hints=_HINTS_SHAPE,
-            metric="circularity",
-            value=m["circularity"],
-            threshold=settings.MIN_CIRCULARITY,
+        findings.append(
+            GuardFinding(
+                code="shape_not_round",
+                message="Bentuk objek tidak menyerupai tomat (tidak cukup bulat).",
+                hints=_hints_shape(),
+                metric="circularity",
+                value=m["circularity"],
+                threshold=settings.MIN_CIRCULARITY,
+            )
         )
 
     if m["fill_ratio"] < settings.MIN_FILL_RATIO:
-        raise NotATomatoError(
-            "Bentuk objek tidak menyerupai tomat (siluet terlalu berlekuk).",
-            code="shape_too_concave",
-            hints=_HINTS_SHAPE,
-            metric="fill_ratio",
-            value=m["fill_ratio"],
-            threshold=settings.MIN_FILL_RATIO,
+        findings.append(
+            GuardFinding(
+                code="shape_too_concave",
+                message="Bentuk objek tidak menyerupai tomat (siluet terlalu berlekuk).",
+                hints=_hints_shape(),
+                metric="fill_ratio",
+                value=m["fill_ratio"],
+                threshold=settings.MIN_FILL_RATIO,
+            )
         )
 
     if m["solidity"] < settings.MIN_SOLIDITY:
-        raise NotATomatoError(
-            "Bentuk objek tidak menyerupai tomat (siluet tidak padat).",
-            code="shape_not_solid",
-            hints=_HINTS_SHAPE,
-            metric="solidity",
-            value=m["solidity"],
-            threshold=settings.MIN_SOLIDITY,
+        findings.append(
+            GuardFinding(
+                code="shape_not_solid",
+                message="Bentuk objek tidak menyerupai tomat (siluet tidak padat).",
+                hints=_hints_shape(),
+                metric="solidity",
+                value=m["solidity"],
+                threshold=settings.MIN_SOLIDITY,
+            )
         )
 
     if (
         m["aspect_ratio"] < settings.MIN_ASPECT_RATIO
         or m["aspect_ratio"] > settings.MAX_ASPECT_RATIO
     ):
-        raise NotATomatoError(
-            "Proporsi objek tidak menyerupai tomat (terlalu lonjong/pipih).",
-            code="shape_aspect",
-            hints=_HINTS_SHAPE,
-            metric="aspect_ratio",
-            value=m["aspect_ratio"],
-            threshold=settings.MAX_ASPECT_RATIO,
+        findings.append(
+            GuardFinding(
+                code="shape_aspect",
+                message="Proporsi objek tidak menyerupai tomat (terlalu lonjong/pipih).",
+                hints=_hints_shape(),
+                metric="aspect_ratio",
+                value=m["aspect_ratio"],
+                threshold=settings.MAX_ASPECT_RATIO,
+            )
         )
+
+    return findings
+
+
+def _keyakinan_finding(probabilities: dict[str, float]) -> GuardFinding | None:
+    """Cek keyakinan model; mengembalikan pelanggaran yang memblokir hasil."""
+    if not probabilities:
+        return GuardFinding(
+            code="no_probabilities",
+            message="Model tidak menghasilkan probabilitas kelas. Coba unggah ulang foto.",
+            hints=["Coba unggah ulang foto yang sama.", "Gunakan format JPG/PNG."],
+        )
+
+    urut = sorted(probabilities.values(), reverse=True)
+    teratas = float(urut[0])
+    kedua = float(urut[1]) if len(urut) > 1 else 0.0
+
+    if teratas < settings.MIN_MODEL_CONFIDENCE:
+        return GuardFinding(
+            code="low_confidence",
+            message=(
+                "Model tidak cukup yakin gambar ini berisi tomat "
+                f"(keyakinan {teratas:.0%}). Pastikan satu tomat terlihat jelas."
+            ),
+            hints=[
+                "Ambil foto lebih dekat sehingga tomat mengisi sebagian besar frame.",
+                "Pastikan pencahayaan terang dan merata.",
+                "Hindari foto buram (blur) atau gerakan kamera.",
+            ],
+            metric="confidence",
+            value=teratas,
+            threshold=settings.MIN_MODEL_CONFIDENCE,
+        )
+
+    if teratas - kedua < settings.MIN_CONFIDENCE_MARGIN:
+        return GuardFinding(
+            code="ambiguous",
+            message=(
+                "Hasil model terlalu ambigu untuk dipastikan sebagai tomat. "
+                "Gunakan foto satu tomat dengan latar polos dan pencahayaan cukup."
+            ),
+            hints=[
+                "Gunakan latar belakang polos yang kontras dengan tomat.",
+                "Hindari bayangan yang menutupi sebagian buah.",
+                "Pastikan hanya ada satu tomat dalam frame.",
+            ],
+            metric="margin",
+            value=teratas - kedua,
+            threshold=settings.MIN_CONFIDENCE_MARGIN,
+        )
+
+    return None
 
 
 def ensure_tomato(
     mask: np.ndarray | None,
     probabilities: dict[str, float],
-) -> None:
-    """Validasi bahwa gambar layak diprediksi sebagai tomat.
+    *,
+    raise_on_block: bool = False,
+) -> GuardReport:
+    """Validasi bahwa prediksi layak ditampilkan sebagai hasil tomat.
 
     Args:
         mask: Mask objek terbesar hasil segmentasi (atau ``None``).
         probabilities: Probabilitas per kelas dari model.
+        raise_on_block: True untuk perilaku lama — melempar pada pelanggaran
+            yang memblokir. Pipeline memakai ``False`` dan mengirim hasil
+            bertanda, sehingga gambar tidak hilang di balik 422.
+
+    Returns:
+        ``GuardReport`` berisi apakah hasil diblokir dan pelanggaran bentuk.
 
     Raises:
-        NotATomatoError: bila gambar tidak lolos batasan lingkungan tomat.
+        NotATomatoError: hanya bila ``raise_on_block=True``.
     """
     if not settings.TOMATO_GUARD_ENABLED:
-        return
+        return GuardReport()
 
-    # Prediksi teratas bukan_tomat: lewati validasi bentuk, karena kelas ini
-    # dilatih dari foto buah utuh, bukan dari mask segmentasi tomat.
-    if probabilities.get("bukan_tomat", 0) == max(probabilities.values(), default=0):
-        return
+    # bukan_tomat adalah jawaban yang sah: begitu kelas itu peringkat pertama,
+    # guard tidak memblokir. Margin tipis tetap dilaporkan lewat `top_margin`
+    # di respons, jadi pengguna tetap melihat bahwa hasilnya dekat.
+    teratas_label = max(probabilities, key=probabilities.get) if probabilities else ""
 
-    _periksa_bentuk(mask)
-    _periksa_keyakinan(probabilities)
+    keyakinan = None if teratas_label == "bukan_tomat" else _keyakinan_finding(probabilities)
+
+    if keyakinan is not None:
+        if raise_on_block:
+            raise _error_from(keyakinan)
+        return GuardReport(blocks_result=True, findings=(keyakinan,))
+
+    bentuk = tuple(_periksa_bentuk(mask))
+
+    if raise_on_block and bentuk:
+        raise _error_from(bentuk[0])
+
+    return GuardReport(blocks_result=False, findings=bentuk)

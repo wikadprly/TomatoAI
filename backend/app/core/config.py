@@ -136,5 +136,9 @@ class Settings:
         os.getenv("MIN_CONFIDENCE_MARGIN", "0.10")
     )
 
+    # Di bawah margin ini hasil tetap dikirim, tetapi UI menampilkan
+    # peringatan "hasil ambigu" dan menawarkan foto ulang.
+    MARGIN_WARNING: float = float(os.getenv("MARGIN_WARNING", "0.15"))
+
 
 settings = Settings()

@@ -22,7 +22,12 @@ Setelah `scripts/evaluate_input_modes.py` dijalankan pada test set, mode
 """
 
 from app.core.config import settings
-from app.schemas.prediction import PredictionResponse, ShapeMetrics
+from app.schemas.prediction import (
+    GuardFindingModel,
+    GuardInfo,
+    PredictionResponse,
+    ShapeMetrics,
+)
 from app.services.image_processing.artifacts import build_segmentation_images
 from app.services.image_processing.color_analysis import analyze_color
 from app.services.image_processing.preprocessing import load_image_raw
@@ -83,10 +88,14 @@ def classify_tomato(image_bytes: bytes) -> PredictionResponse:
     )
 
     # `mask` diteruskan ke guard "khusus tomat" (validasi bentuk objek).
-    result = predict_label(model_input, color_analysis=color_analysis, mask=mask)
+    # Guard mengembalikan laporan, bukan hanya raise: pelanggaran bentuk ikut
+    # dikirim bersama hasil supaya frontend bisa memberi peringatan jujur.
+    result, guard_report = predict_label(
+        model_input, color_analysis=color_analysis, mask=mask, return_guard=True
+    )
 
-    # Artefak visual dilampirkan SETELAH guard lolos, jadi penolakan tetap
-    # ringan (tanpa encode gambar) dan user hanya menerima visual yang valid.
+    # Artefak visual dilampirkan setelah prediksi berhasil, sehingga penolakan
+    # karena keyakinan rendah tetap ringan (tanpa encode gambar).
     metrics = shape_metrics(mask) if mask is not None else None
     segmentation = (
         build_segmentation_images(model_input, mask, image)
@@ -94,10 +103,25 @@ def classify_tomato(image_bytes: bytes) -> PredictionResponse:
         else None
     )
 
+    sorted_probs = sorted(result.probabilities.values(), reverse=True)
+    top_margin = float(
+        sorted_probs[0] - sorted_probs[1] if len(sorted_probs) > 1 else sorted_probs[0]
+    )
+
     return result.model_copy(
         update={
             "segmentation": segmentation,
             "shape_metrics": ShapeMetrics(**metrics) if metrics else None,
             "input_mode": settings.INFERENCE_INPUT_MODE,
+            "guard": GuardInfo(
+                passed=guard_report.passed,
+                blocks_result=guard_report.blocks_result,
+                findings=[
+                    GuardFindingModel(**finding.__dict__)
+                    for finding in guard_report.findings
+                ],
+                top_margin=round(top_margin, 4),
+                margin_warning=top_margin < settings.MARGIN_WARNING,
+            ),
         }
     )

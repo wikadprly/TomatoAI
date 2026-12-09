@@ -63,6 +63,33 @@ describe("storage deteksi", () => {
     expect(record.result.shape_metrics?.circularity).toBe(0.8);
   });
 
+  it("menyimpan catatan guard agar peringatan tetap tampil di riwayat", () => {
+    saveDetectionResult({
+      ...RESULT,
+      guard: {
+        passed: false,
+        blocks_result: false,
+        findings: [
+          {
+            code: "shape_not_round",
+            message: "Bentuk objek tidak menyerupai tomat.",
+            hints: ["Gunakan satu tomat saja."],
+            metric: "circularity",
+            value: 0.12,
+            threshold: 0.2,
+          },
+        ],
+        top_margin: 0.54,
+        margin_warning: false,
+      },
+    });
+
+    const guard = getDetectionHistory()[0].result.guard;
+    expect(guard?.findings).toHaveLength(1);
+    expect(guard?.findings[0].code).toBe("shape_not_round");
+    expect(guard?.top_margin).toBeCloseTo(0.54);
+  });
+
   it("menandai sumber heuristik dengan benar", () => {
     saveDetectionResult(RESULT, undefined, "x.jpg", "heuristic");
     expect(getLatestDetection()?.source).toBe("heuristic");

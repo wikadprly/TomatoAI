@@ -10,6 +10,7 @@ import { MATURITY_LEVELS } from "./types";
 import type {
   DetectionRecord,
   DetectionSource,
+  GuardInfo,
   MaturityLevel,
   PredictionResponse,
   SegmentationImages,
@@ -65,6 +66,37 @@ function sanitizeShapeMetrics(value: unknown): ShapeMetrics | null {
   return metrics;
 }
 
+function sanitizeGuard(value: unknown): GuardInfo | null {
+  if (!isRecord(value)) return null;
+
+  const margin = typeof value.top_margin === "number" ? value.top_margin : 0;
+  const findings = Array.isArray(value.findings)
+    ? value.findings.flatMap((item) => {
+        if (!isRecord(item) || typeof item.code !== "string") return [];
+        return [
+          {
+            code: item.code,
+            message: typeof item.message === "string" ? item.message : "",
+            hints: Array.isArray(item.hints)
+              ? item.hints.filter((hint): hint is string => typeof hint === "string")
+              : [],
+            metric: typeof item.metric === "string" ? item.metric : null,
+            value: typeof item.value === "number" ? item.value : null,
+            threshold: typeof item.threshold === "number" ? item.threshold : null,
+          },
+        ];
+      })
+    : [];
+
+  return {
+    passed: Boolean(value.passed),
+    blocks_result: false,
+    findings,
+    top_margin: margin,
+    margin_warning: Boolean(value.margin_warning),
+  };
+}
+
 /** Ubah data tak dikenal menjadi DetectionRecord yang aman, atau null. */
 function sanitizeRecord(value: unknown): DetectionRecord | null {
   if (!isRecord(value) || !isRecord(value.result)) return null;
@@ -92,6 +124,7 @@ function sanitizeRecord(value: unknown): DetectionRecord | null {
   // tetap tampil saat membuka riwayat, bukan hanya pada hasil terbaru.
   const segmentation = sanitizeSegmentation(result.segmentation);
   const shape_metrics = sanitizeShapeMetrics(result.shape_metrics);
+  const guard = sanitizeGuard(result.guard);
 
   const source =
     typeof value.source === "string" &&
@@ -113,6 +146,7 @@ function sanitizeRecord(value: unknown): DetectionRecord | null {
       segmentation,
       shape_metrics,
       input_mode: typeof result.input_mode === "string" ? result.input_mode : null,
+      guard,
     },
     source,
   };

@@ -45,11 +45,25 @@ def test_predict_label_bukan_tomat_tanpa_mask(monkeypatch):
     }
 
 
-def test_predict_label_tetap_ditolak_mask_kosong(monkeypatch):
-    """Tanpa kelas bukan_tomat teratas, mask kosong tetap memicu 422."""
+def test_mask_kosong_tetap_memberi_hasil_bertanda(monkeypatch):
+    """Mask kosong tidak lagi 422: hasil dikirim dengan temuan guard."""
     _pasang_model(
         monkeypatch,
         {"mentah": 0.05, "setengah_matang": 0.10, "matang": 0.85, "bukan_tomat": 0.00},
+    )
+
+    hasil, report = predictor.predict_label(_citra(), mask=None, return_guard=True)
+
+    assert hasil.label == "matang"
+    assert report.blocks_result is False
+    assert [f.code for f in report.findings] == ["mask_missing"]
+
+
+def test_keyakinan_rendah_tetap_ditolak(monkeypatch):
+    """Keyakinan di bawah ambang tetap 422 — tidak ada jawaban yang layak."""
+    _pasang_model(
+        monkeypatch,
+        {"mentah": 0.34, "setengah_matang": 0.33, "matang": 0.33},
     )
 
     with pytest.raises(NotATomatoError):

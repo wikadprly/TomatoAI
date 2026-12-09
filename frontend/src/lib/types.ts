@@ -39,6 +39,32 @@ export type ShapeMetrics = {
   aspect_ratio: number;
 };
 
+/** Satu pelanggaran guard yang dikirim bersama hasil. */
+export type GuardFinding = {
+  code: string;
+  message: string;
+  hints: string[];
+  metric?: string | null;
+  value?: number | null;
+  threshold?: number | null;
+};
+
+/**
+ * Ringkasan validasi guard.
+ *
+ * `findings` tidak kosong berarti model sudah memberi jawaban, tetapi
+ * gambarnya tidak lolos validasi bentuk — hasil perlu ditandai "belum
+ * tervalidasi", bukan ditampilkan seolah-olah pasti benar.
+ */
+export type GuardInfo = {
+  passed: boolean;
+  blocks_result: boolean;
+  findings: GuardFinding[];
+  /** Selisih probabilitas peringkat 1 dan 2. */
+  top_margin: number;
+  margin_warning: boolean;
+};
+
 export type PredictionResponse = {
   label: MaturityLevel;
   confidence: number;
@@ -48,6 +74,7 @@ export type PredictionResponse = {
   segmentation?: SegmentationImages | null;
   shape_metrics?: ShapeMetrics | null;
   input_mode?: string | null;
+  guard?: GuardInfo | null;
 };
 
 export type HealthResponse = {

@@ -272,8 +272,15 @@ yang berjalan sebelum hasil dikembalikan:
 > recall naik dari **79,9% → 90,3%** (akurasi pada hasil yang lolos tetap
 > 93,1%). Sisa penolakan hampir seluruhnya kasus model ragu (margin top-1/top-2).
 
-- Gagal guard → `POST /api/v1/predict` membalas **422** dengan pesan jelas;
-  frontend menampilkan pesan dan **tidak** jatuh ke fallback heuristik.
+- Gagal guard karena **keyakinan** (di bawah ambang / ambigu) → `POST
+  /api/v1/predict` membalas **422** terstruktur; frontend menampilkan pesan dan
+  **tidak** jatuh ke fallback heuristik.
+- Gagal guard karena **bentuk** (mask tidak ada, tidak bulat, lonjong) → tetap
+  **200** dengan `guard.findings`; frontend menandai hasil "belum tervalidasi"
+  dan menampilkan saran foto ulang. Gambar tidak lagi hilang di balik 422
+  hanya karena latar ramai atau segmentasi gagal.
+- `guard.top_margin` dan `guard.margin_warning` menandai hasil yang kelas
+  teratasnya hanya unggul tipis (ambang `MARGIN_WARNING`, default 0.15).
 - Fallback sisi browser (`clientClassifier.ts`) juga menolak gambar tanpa objek
   padat (rasio foreground < 2% atau fill bbox < 0.4).
 - Semua ambang dapat diubah lewat env / `TOMATO_GUARD_ENABLED=0`.

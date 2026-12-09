@@ -57,7 +57,8 @@ Respons JSON: label, confidence, probabilities, color_analysis
 [Frontend] halaman hasil
   • 200 → tampilkan kelas + confidence
   • "bukan_tomat" → badge Bukan Tomat (bukan hasil kematangan)
-  • 422 → pesan penolakan + saran perbaikan (tanpa fallback otomatis)
+  • guard bentuk → hasil tetap tampil, ditandai "belum tervalidasi"
+  • 422 → hanya bila keyakinan model terlalu rendah/ambigu
   • backend mati → tombol "Analisis warna lokal" (opt-in) + banner "Bukan Output AI"
 ```
 
@@ -119,7 +120,7 @@ satu tomat.
 | Endpoint | Fungsi |
 | --- | --- |
 | `GET /api/v1/health` | Status server, `model_loaded`, uptime, mode input |
-| `POST /api/v1/predict` | Klasifikasi foto; mengembalikan `label`, `confidence`, `probabilities`, `color_analysis`, `shape_metrics`, dan visual segmen (`segmentation`) |
+| `POST /api/v1/predict` | Klasifikasi foto; mengembalikan `label`, `confidence`, `probabilities`, `color_analysis`, `shape_metrics`, visual segmen (`segmentation`), dan `guard` (temuan + margin) |
 | `GET /api/v1/model/info` | Akurasi, precision/recall/F1 per kelas, dan confusion matrix dari `models/metrics.json` |
 
 ### Menjalankan test

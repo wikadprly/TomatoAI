@@ -18,7 +18,7 @@ from PIL import Image
 
 from app.core.config import settings
 from app.schemas.prediction import ColorAnalysis, PredictionResponse
-from app.services.tomato_guard import ensure_tomato
+from app.services.tomato_guard import GuardReport, NotATomatoError, ensure_tomato
 
 __all__ = [
     "model_is_ready",
@@ -105,7 +105,8 @@ def predict_label(
     image: Image.Image,
     color_analysis: ColorAnalysis | None = None,
     mask: np.ndarray | None = None,
-) -> PredictionResponse:
+    return_guard: bool = False,
+) -> PredictionResponse | tuple[PredictionResponse, GuardReport]:
     """Klasifikasikan satu citra tomat.
 
     Ambil kelas dengan nilai keyakinan tertinggi dari `predict_proba`, lalu
@@ -117,36 +118,43 @@ def predict_label(
         color_analysis: Analisis warna dari tahap segmentasi, boleh `None`.
         mask: Mask objek terbesar dari segmentasi. Dipakai guard "khusus
             tomat" untuk memvalidasi bentuk sebelum hasil dikembalikan.
+        return_guard: True untuk juga mengembalikan ``GuardReport``. Pipeline
+            memakai ini supaya rincian guard bisa dikirim ke frontend.
 
     Returns:
-        Hasil klasifikasi beserta confidence score.
+        Hasil klasifikasi (dan ``GuardReport`` bila ``return_guard``).
 
     Raises:
-        NotATomatoError: bila gambar tidak lolos batasan lingkungan tomat.
+        NotATomatoError: bila keyakinan model terlalu rendah/ambigu sehingga
+            hasil tidak layak ditampilkan.
     """
     model = load_model()
     probs = predict_proba(model, image)
 
-    # Tolak gambar yang jelas bukan satu tomat (pemandangan/orang/objek
-    # non-bulat) atau prediksi yang ragu, sebelum hasil dikirim ke pengguna.
-    ensure_tomato(mask=mask, probabilities=probs)
+    # Keyakinan rendah tetap ditolak (tidak ada jawaban yang layak), sedangkan
+    # pelanggaran bentuk dilaporkan sebagai temuan agar gambar tidak hilang
+    # di balik 422 ketika model tetap memberi kelas kematangan.
+    report = ensure_tomato(mask=mask, probabilities=probs)
+    if report.blocks_result:
+        raise NotATomatoError(
+            report.findings[0].message,
+            code=report.findings[0].code,
+            hints=list(report.findings[0].hints),
+            metric=report.findings[0].metric,
+            value=report.findings[0].value,
+            threshold=report.findings[0].threshold,
+        )
 
-    # Ambil kelas dengan probabilitas tertinggi
     best_class = max(probs, key=probs.get)
     confidence = probs[best_class]
 
-    # Jika prediksi bukan_tomat, return 200 tanpa guard bentuk
-    if best_class == "bukan_tomat":
-        return PredictionResponse(
-            label="bukan_tomat",
-            confidence=confidence,
-            probabilities=probs,
-            color_analysis=color_analysis,
-        )
-
-    return PredictionResponse(
+    result = PredictionResponse(
         label=best_class,
         confidence=confidence,
         probabilities=probs,
         color_analysis=color_analysis,
     )
+
+    if return_guard:
+        return result, report
+    return result

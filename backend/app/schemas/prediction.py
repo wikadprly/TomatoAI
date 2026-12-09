@@ -60,6 +60,38 @@ class SegmentationImages(BaseModel):
     )
 
 
+class GuardFindingModel(BaseModel):
+    """Satu pelanggaran guard yang dilaporkan bersama hasil."""
+
+    code: str = Field(description="Kode mesin, mis. shape_not_round.")
+    message: str = Field(description="Penjelasan singkat untuk pengguna.")
+    hints: list[str] = Field(default_factory=list, description="Saran perbaikan.")
+    metric: str | None = None
+    value: float | None = None
+    threshold: float | None = None
+
+
+class GuardInfo(BaseModel):
+    """Ringkasan validasi guard yang menyertai setiap hasil prediksi.
+
+    ``blocks_result`` False selalu untuk respons 200: bila True, backend
+    membalas 422. Karena itu flag ini jujur sebagai "advisory" — model sudah
+    memberi jawaban, tetapi gambarnya tidak lolos validasi bentuk.
+    """
+
+    passed: bool = Field(description="True bila tidak ada pelanggaran.")
+    blocks_result: bool = Field(
+        description="True bila hasil seharusnya dibuang (respons 422).",
+    )
+    findings: list[GuardFindingModel] = Field(default_factory=list)
+    top_margin: float = Field(
+        description="Selisih probabilitas peringkat 1 dan 2 (0.0-1.0).",
+    )
+    margin_warning: bool = Field(
+        description="True bila margin di bawah ambang peringatan.",
+    )
+
+
 class PredictionResponse(BaseModel):
     """Hasil klasifikasi tingkat kematangan tomat."""
 
@@ -89,6 +121,14 @@ class PredictionResponse(BaseModel):
     input_mode: str | None = Field(
         default=None,
         description="Mode input model yang aktif: original / crop / segment.",
+    )
+    guard: GuardInfo | None = Field(
+        default=None,
+        description=(
+            "Detail validasi guard. Null bila guard dimatikan. Bila "
+            "`guard.findings` tidak kosong, hasil model belum terbukti "
+            "berasal dari satu objek tomat."
+        ),
     )
 
 

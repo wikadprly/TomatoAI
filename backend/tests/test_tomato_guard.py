@@ -24,7 +24,10 @@ def _mask_lingkaran(size: int = 224, radius: int = 60) -> np.ndarray:
 
 
 def test_objek_bulat_lolos() -> None:
-    ensure_tomato(_mask_lingkaran(), PROBS_TOMAT)
+    report = ensure_tomato(_mask_lingkaran(), PROBS_TOMAT)
+    assert report.passed
+    assert report.blocks_result is False
+    assert report.findings == ()
 
 
 def test_metrik_lingkaran_terhitung_benar() -> None:
@@ -73,62 +76,91 @@ def test_bentuk_tidak_padat_ditolak() -> None:
         dtype=np.int32,
     )
     cv2.fillPoly(mask, [pts], 255)
+    report = ensure_tomato(mask, PROBS_TOMAT)
+
+    # Bentuk salah tidak lagi menghilangkan hasil: ia dilaporkan sebagai
+    # temuan dan frontend menandai hasilnya belum tervalidasi.
+    assert report.blocks_result is False
+    assert report.findings
     with pytest.raises(NotATomatoError):
-        ensure_tomato(mask, PROBS_TOMAT)
+        ensure_tomato(mask, PROBS_TOMAT, raise_on_block=True)
 
 
-def test_mask_kosong_ditolak() -> None:
-    with pytest.raises(NotATomatoError):
-        ensure_tomato(np.zeros((224, 224), dtype=np.uint8), PROBS_TOMAT)
+def test_mask_kosong_dilaporkan_bukan_diblokir() -> None:
+    # None (segmentasi gagal total) dan mask biner kosong sama-sama dilaporkan,
+    # bukan dijadikan 422 — frontend menandai hasilnya.
+    for mask in (None, np.zeros((224, 224), dtype=np.uint8)):
+        report = ensure_tomato(mask, PROBS_TOMAT)
+        assert report.blocks_result is False
+        assert report.findings
 
 
-def test_bentuk_lonjong_ditolak() -> None:
+def test_bentuk_lonjong_dilaporkan() -> None:
     mask = np.zeros((224, 224), dtype=np.uint8)
     cv2.rectangle(mask, (20, 100), (200, 120), 255, -1)
-    with pytest.raises(NotATomatoError):
-        ensure_tomato(mask, PROBS_TOMAT)
+    report = ensure_tomato(mask, PROBS_TOMAT)
+
+    assert report.blocks_result is False
+    assert {"object_too_small", "shape_aspect", "shape_not_round"} & {
+        f.code for f in report.findings
+    }
 
 
-def test_keyakinan_rendah_ditolak() -> None:
+def test_keyakinan_rendah_diblokir() -> None:
+    report = ensure_tomato(
+        _mask_lingkaran(),
+        {"mentah": 0.35, "setengah_matang": 0.30, "matang": 0.35},
+    )
+
+    assert report.blocks_result is True
+    assert report.findings[0].code == "low_confidence"
     with pytest.raises(NotATomatoError):
         ensure_tomato(
             _mask_lingkaran(),
             {"mentah": 0.35, "setengah_matang": 0.30, "matang": 0.35},
+            raise_on_block=True,
         )
 
 
-def test_hasil_ambigu_ditolak() -> None:
+def test_hasil_ambigu_diblokir() -> None:
     # Lolos ambang keyakinan minimum, tetapi selisih top-1 vs top-2 kecil.
-    with pytest.raises(NotATomatoError):
-        ensure_tomato(
-            _mask_lingkaran(),
-            {"mentah": 0.40, "setengah_matang": 0.35, "matang": 0.25},
-        )
+    report = ensure_tomato(
+        _mask_lingkaran(),
+        {"mentah": 0.40, "setengah_matang": 0.35, "matang": 0.25},
+    )
+
+    # 0.40 vs 0.35 di bawah MIN_MODEL_CONFIDENCE (0.45) -> low_confidence lebih dulu.
+    assert report.blocks_result is True
+    assert report.findings[0].code == "low_confidence"
+    assert report.findings[0].metric == "confidence"
 
 
 def test_guard_bisa_dimatikan(monkeypatch) -> None:
     monkeypatch.setattr(settings, "TOMATO_GUARD_ENABLED", False)
 
     # Mask kosong + keyakinan rendah tetap lolos saat guard dimatikan.
-    ensure_tomato(
+    report = ensure_tomato(
         np.zeros((224, 224), dtype=np.uint8),
         {"mentah": 0.1, "setengah_matang": 0.1, "matang": 0.1},
     )
+    assert report.passed
 
 
 def test_prediksi_bukan_tomat_lolos_tanpa_geometri() -> None:
     # Kelas bukan_tomat memang tidak dilatih lewat mask tomat, jadi guard
-    # dilewati sepenuhnya bila model memilih kelas itu.
-    ensure_tomato(
+    # bentuk tidak berlaku bila model memilih kelas itu.
+    report = ensure_tomato(
         None,
         {"mentah": 0.05, "setengah_matang": 0.05, "matang": 0.10, "bukan_tomat": 0.80},
     )
+    assert report.blocks_result is False
 
 
 def test_tetap_diperiksa_bila_bukan_tomat_bukan_teratas() -> None:
-    # bukan_tomat ada tapi kalah: guard bentuk tetap berlaku.
-    with pytest.raises(NotATomatoError):
-        ensure_tomato(
-            np.zeros((224, 224), dtype=np.uint8),
-            {"mentah": 0.10, "setengah_matang": 0.10, "matang": 0.70, "bukan_tomat": 0.10},
-        )
+    # bukan_tomat ada tapi kalah: geometri tetap diperiksa dan dilaporkan.
+    report = ensure_tomato(
+        np.zeros((224, 224), dtype=np.uint8),
+        {"mentah": 0.10, "setengah_matang": 0.10, "matang": 0.70, "bukan_tomat": 0.10},
+    )
+    assert report.findings
+    assert report.blocks_result is False

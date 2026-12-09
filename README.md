@@ -76,7 +76,7 @@ python -m scripts.evaluate_input_modes --out models/input_mode_comparison.json
 **Pembagian peran.** Pengolahan citra menangani preprocessing, HSV,
 thresholding, morfologi, segmentasi, ROI, dan analisis warna. AI (MobileNetV2)
 menangani klasifikasi kematangan. Guard hanya memvalidasi bahwa input memang
-satu tomat.
+memuat setidaknya satu objek berbentuk tomat.
 
 ---
 

@@ -124,7 +124,7 @@ export async function analyzeTomatoClientSide(
         if (objectRatio < 0.02) {
           reject(
             new Error(
-              "Objek tomat tidak terdeteksi. Pastikan foto berisi satu tomat di latar polos."
+              "Objek tomat tidak terdeteksi. Pastikan tomat terlihat jelas pada foto."
             )
           );
           return;
@@ -133,8 +133,8 @@ export async function analyzeTomatoClientSide(
         if (fillRatio < 0.4) {
           reject(
             new Error(
-              "Gambar tidak menyerupai satu objek tomat (objek terlalu tersebar). " +
-                "Gunakan foto satu tomat dengan latar polos."
+              "Gambar tidak menyerupai objek tomat (objek terlalu tersebar). " +
+                "Pastikan tomat terlihat utuh pada foto."
             )
           );
           return;

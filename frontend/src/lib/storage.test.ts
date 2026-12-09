@@ -81,6 +81,7 @@ describe("storage deteksi", () => {
         ],
         top_margin: 0.54,
         margin_warning: false,
+        relabelled: true,
       },
     });
 
@@ -88,6 +89,7 @@ describe("storage deteksi", () => {
     expect(guard?.findings).toHaveLength(1);
     expect(guard?.findings[0].code).toBe("shape_not_round");
     expect(guard?.top_margin).toBeCloseTo(0.54);
+    expect(guard?.relabelled).toBe(true);
   });
 
   it("menandai sumber heuristik dengan benar", () => {

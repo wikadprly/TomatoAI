@@ -75,7 +75,7 @@ Kode error yang mungkin muncul:
 | 400 | File gambar kosong |
 | 413 | Ukuran file melebihi `MAX_UPLOAD_BYTES` |
 | 415 | Format gambar tidak didukung |
-| 422 | Gambar tidak valid sebagai satu tomat (mask kosong / bukan objek tunggal) |
+| 422 | Prediksi tidak bisa dipercaya (keyakinan model terlalu rendah / ambigu) |
 
 Catatan: foto buah atau objek yang bukan tomat dikembalikan **200** dengan
 label `bukan_tomat` (kelas keempat hasil training ulang), bukan 422.

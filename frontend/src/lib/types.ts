@@ -63,6 +63,8 @@ export type GuardInfo = {
   /** Selisih probabilitas peringkat 1 dan 2. */
   top_margin: number;
   margin_warning: boolean;
+  /** True bila label model diturunkan ke `bukan_tomat` karena guard gagal. */
+  relabelled: boolean;
 };
 
 export type PredictionResponse = {

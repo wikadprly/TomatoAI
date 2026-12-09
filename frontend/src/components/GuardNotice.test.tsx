@@ -11,6 +11,7 @@ function makeGuard(overrides: Partial<GuardInfo> = {}): GuardInfo {
     findings: [],
     top_margin: 0.8,
     margin_warning: false,
+    relabelled: false,
     ...overrides,
   };
 }
@@ -51,6 +52,21 @@ describe("GuardNotice", () => {
 
     expect(screen.getByText(/berdekatan/)).toBeInTheDocument();
     expect(screen.getByText("9.0 poin persen")).toBeInTheDocument();
+  });
+
+  it("menjelaskan label yang diturunkan ke bukan tomat", () => {
+    render(
+      <GuardNotice
+        guard={makeGuard({
+          passed: false,
+          relabelled: true,
+          findings: [{ code: "shape_aspect", message: "Proporsi tidak wajar.", hints: [] }],
+        })}
+      />
+    );
+
+    expect(screen.getByText(/Label diturunkan/i)).toBeInTheDocument();
+    expect(screen.getByText(/diturunkan menjadi .bukan tomat./)).toBeInTheDocument();
   });
 
   it("menghindari saran yang duplikat antar temuan", () => {

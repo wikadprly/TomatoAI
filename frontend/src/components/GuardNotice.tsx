@@ -42,6 +42,18 @@ export default function GuardNotice({ guard }: { guard: GuardInfo }) {
       role="status"
       className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-900"
     >
+      {guard.relabelled && (
+        <div>
+          <p className="font-semibold">Label diturunkan ke “bukan tomat”</p>
+          <p className="mt-0.5 leading-relaxed text-amber-800">
+            Model mendeteksi kelas kematangan, tetapi bentuk objeknya tidak
+            tervalidasi sebagai tomat, jadi hasilnya diturunkan menjadi “bukan
+            tomat”. Foto dengan satu tomat yang terlihat jelas bisa memberi hasil
+            yang lebih pasti.
+          </p>
+        </div>
+      )}
+
       {hasFindings && (
         <div>
           <p className="font-semibold">

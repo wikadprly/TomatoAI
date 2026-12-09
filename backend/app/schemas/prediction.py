@@ -90,6 +90,14 @@ class GuardInfo(BaseModel):
     margin_warning: bool = Field(
         description="True bila margin di bawah ambang peringatan.",
     )
+    relabelled: bool = Field(
+        default=False,
+        description=(
+            "True bila label diubah menjadi `bukan_tomat` karena bentuk objek "
+            "tidak tervalidasi. `confidence` saat itu adalah probabilitas asli "
+            "kelas `bukan_tomat`, bukan keyakinan model terhadap label awal."
+        ),
+    )
 
 
 class PredictionResponse(BaseModel):

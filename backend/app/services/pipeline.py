@@ -108,6 +108,32 @@ def classify_tomato(image_bytes: bytes) -> PredictionResponse:
         sorted_probs[0] - sorted_probs[1] if len(sorted_probs) > 1 else sorted_probs[0]
     )
 
+    # Model dilatih untuk memilih salah satu kelas kematangan, jadi foto yang
+    # jelas bukan satu objek tomat (orang, ruangan, meja) tetap mendapat label
+    # kematangan dengan keyakinan tinggi. Bila segmentasi tidak menemukan objek
+    # tomat yang valid dan model pun tidak memilih bukan_tomat, label kematangan
+    # itu tidak bisa dipercaya: turunkan ke bukan_tomat.
+    relabelled = False
+    if guard_report.findings and result.label != "bukan_tomat":
+        relabelled = True
+        result = result.model_copy(
+            update={
+                "label": "bukan_tomat",
+                # Keyakinan diambil apa adanya dari model — bukan angka buatan —
+                # supaya UI tidak mengklaim keyakinan yang tidak ada.
+                "confidence": float(result.probabilities.get("bukan_tomat", 0.0)),
+            }
+        )
+
+    # Margin dihitung ulang setelah relabel: yang relevan adalah jarak label
+    # final terhadap pesaing terdekatnya.
+    prob_series = result.probabilities.get(result.label, 0.0)
+    competitor = max(
+        (value for name, value in result.probabilities.items() if name != result.label),
+        default=0.0,
+    )
+    top_margin = float(prob_series - competitor)
+
     return result.model_copy(
         update={
             "segmentation": segmentation,
@@ -122,6 +148,7 @@ def classify_tomato(image_bytes: bytes) -> PredictionResponse:
                 ],
                 top_margin=round(top_margin, 4),
                 margin_warning=top_margin < settings.MARGIN_WARNING,
+                relabelled=relabelled,
             ),
         }
     )

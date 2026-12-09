@@ -112,19 +112,22 @@ class Settings:
         "TOMATO_GUARD_ENABLED", "1"
     ).strip().lower() not in ("0", "false", "no", "off")
 
-    # Rasio luas objek terhadap seluruh gambar. Foto close-up wajar mengisi
-    # hampir seluruh frame (test set: p0.5=0.32, p95=0.82, max=0.97).
-    MIN_OBJECT_RATIO: float = float(os.getenv("MIN_OBJECT_RATIO", "0.10"))
+    # Rasio luas objek terkecil yang masih dianggap objek. Foto close-up wajar
+    # mengisi hampir seluruh frame (test set: p0.5=0.32, p95=0.82, max=0.97);
+    # tomat yang tampak kecil di frame (keranjang, foto dari jauh) tetap sah
+    # selama bentuknya seperti tomat.
+    MIN_BLOB_AREA_RATIO: float = float(os.getenv("MIN_BLOB_AREA_RATIO", "0.005"))
     MAX_OBJECT_RATIO: float = float(os.getenv("MAX_OBJECT_RATIO", "0.98"))
 
-    # Bentuk objek: 1.0 = lingkaran sempurna. Mask tomat nyata sering tidak
-    # bulat sempurna (tangkai, dua tomat berdekatan), jadi ambang dibuat longgar
-    # (test set: circularity p0.5=0.24, fill p0.5=0.50, solidity p0.5=0.69).
+    # Bentuk objek: 1.0 = lingkaran sempurna. Guard memeriksa **tiap objek**
+    # (blob) hasil segmentasi, bukan gabungan semuanya: foto sah selama ada
+    # minimal satu blob yang lolos semua ambang. Ambang diambil dari sebaran
+    # metrik per-blob test set (circularity p5=0.29, median=0.65).
     MIN_CIRCULARITY: float = float(os.getenv("MIN_CIRCULARITY", "0.20"))
     MIN_FILL_RATIO: float = float(os.getenv("MIN_FILL_RATIO", "0.45"))
-    MIN_SOLIDITY: float = float(os.getenv("MIN_SOLIDITY", "0.60"))
+    MIN_SOLIDITY: float = float(os.getenv("MIN_SOLIDITY", "0.50"))
     MIN_ASPECT_RATIO: float = float(os.getenv("MIN_ASPECT_RATIO", "0.45"))
-    MAX_ASPECT_RATIO: float = float(os.getenv("MAX_ASPECT_RATIO", "2.20"))
+    MAX_ASPECT_RATIO: float = float(os.getenv("MAX_ASPECT_RATIO", "2.50"))
 
     # Keyakinan model. Guard keyakinan tetap aktif sebagai penyaring prediksi
     # yang ragu, tetapi ambang dilonggarkan karena model sudah punya kelas

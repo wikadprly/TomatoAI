@@ -16,7 +16,12 @@ from . import thresholding
 from . import masking
 from . import morphology
 
-__all__ = ["segment_tomato", "segment_tomato_with_mask", "bounding_box"]
+__all__ = [
+    "segment_tomato",
+    "segment_tomato_with_mask",
+    "primary_blob",
+    "bounding_box",
+]
 
 
 def segment_tomato(
@@ -55,7 +60,10 @@ def segment_tomato_with_mask(
 
     Returns:
         Tuple ``(citra_tomat, mask_final, hsv_array)``. Citra tomat adalah
-        ``PIL.Image`` RGB; mask dan HSV adalah ``np.ndarray``.
+        ``PIL.Image`` RGB; mask dan HSV adalah ``np.ndarray``. ``mask_final``
+        memuat **semua** objek tomat yang terdeteksi (di keranjang bisa lebih
+        dari satu), sedangkan :func:`primary_blob` mengambil satu yang paling
+        mewakili frame.
     """
     # 1. Konversi ke HSV jika belum ada
     if hsv_array is None:
@@ -89,13 +97,74 @@ def segment_tomato_with_mask(
     # 4. Operasi morfologi (opening & closing) untuk merapikan mask
     smooth_mask = morphology.apply_morphology(cleaned_mask, kernel_size=3)
 
-    # 5. Ambil objek terbesar saja agar fokus ke satu tomat utama
-    final_mask = masking.largest_object(smooth_mask)
+    # 5. Pecah blob yang saling bersentuhan (keranjang/tumpukan tomat). Kalau
+    #    dibiarkan menggumpal, satu keranjang terlihat sebagai satu objek
+    #    lonjong yang bukan tomat sehingga guard menolak foto yang sah.
+    #    Tanpa inti (satu objek utuh) tidak ada yang dipecah, jadi blob itu
+    #    dibiarkan utuh alih-alih dipotong sisa tipisnya.
+    final_mask = masking.split_touching_blobs(smooth_mask)
 
     # 6. Terapkan mask ke citra asli (background jadi hitam)
     segmented_image = masking.apply_mask(image, final_mask)
 
     return segmented_image, final_mask, hsv_arr
+
+
+def primary_blob(mask: np.ndarray) -> np.ndarray | None:
+    """Ambil satu blob yang paling mewakili frame (bukan gabungan semua).
+
+    Blob terbesar dipakai sebagai tomat utama; bila mepet tepi frame (<= 5%
+    sisinya), blob terbesar berikutnya yang di tengah dipakai supaya potongan
+    ``crop`` tidak terpotong. Ukuran blob tidak dipakai untuk memutuskan sah
+    atau tidaknya foto — itu tugas guard, yang memeriksa semua blob.
+
+    Args:
+        mask: Mask biner semua objek tomat (array 2-D ``uint8``).
+
+    Returns:
+        Mask blob terpilih, atau ``None`` bila tidak ada blob.
+    """
+    mask_np = np.asarray(mask)
+    binary = (mask_np > 0).astype(np.uint8)
+    if binary.size == 0 or not binary.any():
+        return None
+
+    height, width = binary.shape[:2]
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(binary, connectivity=8)
+    if count <= 1:
+        return None
+
+    candidates = sorted(
+        range(1, count),
+        key=lambda i: int(stats[i, cv2.CC_STAT_AREA]),
+        reverse=True,
+    )
+
+    edge_y = max(1, int(height * 0.05))
+    edge_x = max(1, int(width * 0.05))
+
+    def mepet_tepi(index: int) -> bool:
+        x = stats[index, cv2.CC_STAT_LEFT]
+        y = stats[index, cv2.CC_STAT_TOP]
+        w = stats[index, cv2.CC_STAT_WIDTH]
+        h = stats[index, cv2.CC_STAT_HEIGHT]
+        return (
+            x <= edge_x
+            or y <= edge_y
+            or x + w >= width - edge_x
+            or y + h >= height - edge_y
+        )
+
+    chosen = candidates[0]
+    if mepet_tepi(chosen):
+        for index in candidates[1:]:
+            if not mepet_tepi(index):
+                chosen = index
+                break
+
+    primary = np.zeros_like(mask_np)
+    primary[labels == chosen] = 255
+    return primary
 
 
 def bounding_box(mask: np.ndarray) -> tuple[int, int, int, int] | None:

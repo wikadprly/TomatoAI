@@ -127,8 +127,9 @@ Guard "khusus tomat" aktif sebagai jaring pengaman kedua: bila model memilih
 kelas `bukan_tomat` (jeruk, apel, objek lain), API membalas **200** dengan
 label `bukan_tomat` — guard bentuk dilewati, karena kelas itu memang tidak
 dilatih lewat mask tomat. Bila model tetap memilih kelas kematangan tetapi
-bentuknya bukan satu tomat (pemandangan/orang/objek tak bulat, atau mask
-kosong), API membalas **422** dengan pesan alasan. Atur ambangnya lewat env
+tidak ada objek berbentuk tomat yang terdeteksi (pemandangan/orang/objek
+tak bulat, atau mask kosong), hasilnya tetap **200** tetapi ditandai
+`guard.findings` dan diberi peringatan di UI. Atur ambangnya lewat env
 `MIN_*`/`MAX_*`, atau matikan dengan `TOMATO_GUARD_ENABLED=0`.
 
 ## 5. `models/metrics.json` — hasil training dalam format JSON

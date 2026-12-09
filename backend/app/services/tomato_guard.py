@@ -7,7 +7,8 @@ orang, objek non-bulat) serta prediksi yang ragu.
 Batasannya jujur: guard ini tetap lapisan pengaman, bukan pengganti model.
 Model kini punya kelas keempat ``bukan_tomat`` sehingga jeruk/apel/objek
 lain biasanya langsung ditolak oleh model. Guard tetap menangani kasus yang
-lolos model: mask kosong, objek bukan satu tomat, atau prediksi yang ragu.
+lolos model: mask kosong, tidak ada objek yang berbentuk tomat, atau
+prediksi yang ragu.
 Bila prediksi teratas adalah ``bukan_tomat``, validasi bentuk dilewati —
 kelas itu memang tidak dilatih lewat mask tomat.
 
@@ -136,41 +137,73 @@ def _error_from(finding: GuardFinding) -> NotATomatoError:
 
 
 _HINTS_FRAME = [
-    "Letakkan tomat di tengah dengan latar polos (meja putih/kertas).",
-    "Pastikan seluruh permukaan tomat masuk ke dalam frame.",
-    "Hindari bayangan gelap atau pantulan cahaya keras.",
+    "Pastikan tomat terlihat jelas dan tidak tertutup terlalu banyak benda lain.",
+    "Hindari bayangan gelap atau pantulan cahaya keras di atas tomat.",
 ]
 
 _HINTS_SHAPE = [
-    "Gunakan foto satu tomat saja, bukan beberapa buah sekaligus.",
-    "Pastikan latar belakang kontras dengan warna tomat.",
-    "Hindari objek lain (daun, tangan, wadah) yang ikut terpotong.",
+    "Pastikan minimal satu buah terlihat utuh, tidak tertutup tangan atau daun.",
+    "Hindari objek lain berwarna mirip tomat (mis. kain merah) memenuhi frame.",
 ]
 
 _HINTS_CLOSE = [
-    "Ambil dari jarak yang memperlihatkan seluruh tomat.",
-    "Sisakan sedikit ruang di sekeliling objek.",
+    "Mundur sedikit agar bentuk tomat terlihat utuh dari tepi ke tepi.",
+    "Sisakan sedikit ruang di sekeliling tomat pada frame.",
 ]
+
+_METRIC_MESSAGES = {
+    "circularity": (
+        "Bentuk objek tidak menyerupai tomat (tidak cukup bulat).",
+        "shape_not_round",
+    ),
+    "fill_ratio": (
+        "Bentuk objek tidak menyerupai tomat (siluet terlalu berlekuk).",
+        "shape_too_concave",
+    ),
+    "solidity": (
+        "Bentuk objek tidak menyerupai tomat (siluet tidak padat).",
+        "shape_not_solid",
+    ),
+    "aspect_ratio": (
+        "Proporsi objek tidak menyerupai tomat (terlalu lonjong/pipih).",
+        "shape_aspect",
+    ),
+}
+
+# Urutan pengecekan menentukan peringkat blob "terbaik" di laporan.
+_BENTUK_URUT = ("circularity", "fill_ratio", "solidity", "aspect_ratio")
 
 
 def shape_metrics(mask: np.ndarray) -> dict[str, float]:
     """Hitung metrik bentuk dari mask biner objek utama.
 
+    Bila mask memuat beberapa blob (keranjang tomat), metrik diambil dari
+    **blob yang paling menyerupai tomat** — objek dengan pelanggaran bentuk
+    paling sedikit, seri diputus luas terbesar. Blob gabungan tidak pernah
+    diukur, karena gabungan dua tomat yang bersentuhan selalu terlihat
+    lonjong/berlekuk dan akan menyesatkan.
+
     Returns:
         Dict berisi ``area_ratio``, ``circularity``, ``fill_ratio``,
         ``solidity``, dan ``aspect_ratio``. Semua 0.0 bila mask kosong.
     """
-    mask_np = np.asarray(mask)
-    kosong = {
-        "area_ratio": 0.0,
-        "circularity": 0.0,
-        "fill_ratio": 0.0,
-        "solidity": 0.0,
-        "aspect_ratio": 0.0,
-    }
+    scores = _blob_scores(mask)
+    if not scores:
+        return {
+            "area_ratio": 0.0,
+            "circularity": 0.0,
+            "fill_ratio": 0.0,
+            "solidity": 0.0,
+            "aspect_ratio": 0.0,
+        }
+    return _pilih_blob(scores)
 
+
+def _blob_scores(mask: np.ndarray) -> list[dict[str, float]]:
+    """Hitung metrik geometri untuk setiap blob yang cukup besar."""
+    mask_np = np.asarray(mask)
     if mask_np.size == 0:
-        return kosong
+        return []
 
     if mask_np.ndim != 2:
         mask_np = cv2.cvtColor(mask_np, cv2.COLOR_BGR2GRAY)
@@ -179,33 +212,69 @@ def shape_metrics(mask: np.ndarray) -> dict[str, float]:
     contours, _ = cv2.findContours(
         binary, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
     )
-    if not contours:
-        return kosong
+    total_pixels = float(binary.shape[0] * binary.shape[1])
 
-    contour = max(contours, key=cv2.contourArea)
-    area = float(cv2.contourArea(contour))
-    if area <= 0:
-        return kosong
+    scores: list[dict[str, float]] = []
+    for contour in contours:
+        area = float(cv2.contourArea(contour))
+        area_ratio = 0.0 if total_pixels <= 0 else area / total_pixels
+        if area <= 0 or area_ratio < settings.MIN_BLOB_AREA_RATIO:
+            continue
 
-    perimeter = float(cv2.arcLength(contour, True))
-    x, y, w, h = cv2.boundingRect(contour)
-    bbox_area = float(w * h)
+        perimeter = float(cv2.arcLength(contour, True))
+        x, y, w, h = cv2.boundingRect(contour)
+        bbox_area = float(w * h)
+        hull_area = float(cv2.contourArea(cv2.convexHull(contour)))
 
-    hull_area = float(cv2.contourArea(cv2.convexHull(contour)))
-    total_pixels = float(mask_np.shape[0] * mask_np.shape[1])
+        scores.append(
+            {
+                # 4*pi*A / P^2 -> 1.0 untuk lingkaran sempurna.
+                "circularity": 0.0
+                if perimeter <= 0
+                else float(4.0 * np.pi * area / (perimeter**2)),
+                # Seberapa penuh kontur mengisi bounding box-nya (lingkaran ~0.785).
+                "fill_ratio": 0.0 if bbox_area <= 0 else area / bbox_area,
+                # area kontur / area convex hull; rendah bila bentuk berlekuk.
+                "solidity": 0.0 if hull_area <= 0 else area / hull_area,
+                "aspect_ratio": 0.0 if h <= 0 else float(w) / float(h),
+                "area_ratio": area_ratio,
+            }
+        )
+    return scores
 
-    return {
-        # 4*pi*A / P^2 -> 1.0 untuk lingkaran sempurna.
-        "circularity": 0.0
-        if perimeter <= 0
-        else float(4.0 * np.pi * area / (perimeter**2)),
-        # Seberapa penuh kontur mengisi bounding box-nya (lingkaran ~0.785).
-        "fill_ratio": 0.0 if bbox_area <= 0 else area / bbox_area,
-        # area kontur / area convex hull; rendah bila bentuk berlekuk.
-        "solidity": 0.0 if hull_area <= 0 else area / hull_area,
-        "aspect_ratio": 0.0 if h <= 0 else float(w) / float(h),
-        "area_ratio": 0.0 if total_pixels <= 0 else area / total_pixels,
-    }
+
+def _pelanggaran(metrics: dict[str, float]) -> list[tuple[str, float]]:
+    """Metrik yang dilanggar beserta ambangnya, berurutan sesuai _BENTUK_URUT."""
+    keluar: list[tuple[str, float]] = []
+    if metrics["circularity"] < settings.MIN_CIRCULARITY:
+        keluar.append(("circularity", settings.MIN_CIRCULARITY))
+    if metrics["fill_ratio"] < settings.MIN_FILL_RATIO:
+        keluar.append(("fill_ratio", settings.MIN_FILL_RATIO))
+    if metrics["solidity"] < settings.MIN_SOLIDITY:
+        keluar.append(("solidity", settings.MIN_SOLIDITY))
+    if (
+        metrics["aspect_ratio"] < settings.MIN_ASPECT_RATIO
+        or metrics["aspect_ratio"] > settings.MAX_ASPECT_RATIO
+    ):
+        if metrics["aspect_ratio"] < settings.MIN_ASPECT_RATIO:
+            keluar.append(("aspect_ratio", settings.MIN_ASPECT_RATIO))
+        else:
+            keluar.append(("aspect_ratio", settings.MAX_ASPECT_RATIO))
+    return keluar
+
+
+def _pilih_blob(scores: list[dict[str, float]]) -> dict[str, float]:
+    """Objek peringkat teratas: blob dengan pelanggaran bentuk paling sedikit.
+
+    Foto sah bila **satu** objek berbentuk tomat; blob lain (daun, bayangan,
+    potongan tepi) tidak boleh menjatuhkan foto. Seri diputus oleh luas
+    terbesar — pada foto sah objek utama selalu tomat, sehingga pengukuran
+    dilakukan pada blob utuh, bukan pecahan kecil.
+    """
+    return min(
+        scores,
+        key=lambda s: (len(_pelanggaran(s)), -s["area_ratio"], -s["circularity"]),
+    )
 
 
 def _periksa_keyakinan(probabilities: dict[str, float]) -> None:
@@ -223,10 +292,10 @@ def _periksa_keyakinan(probabilities: dict[str, float]) -> None:
     if teratas < settings.MIN_MODEL_CONFIDENCE:
         raise NotATomatoError(
             "Model tidak cukup yakin gambar ini berisi tomat "
-            f"(keyakinan {teratas:.0%}). Pastikan satu tomat terlihat jelas.",
+            f"(keyakinan {teratas:.0%}). Pastikan tomat terlihat jelas.",
             code="low_confidence",
             hints=[
-                "Ambil foto lebih dekat sehingga tomat mengisi sebagian besar frame.",
+                "Ambil foto lebih dekat sehingga tomat terlihat jelas.",
                 "Pastikan pencahayaan terang dan merata.",
                 "Hindari foto buram (blur) atau gerakan kamera.",
             ],
@@ -238,12 +307,11 @@ def _periksa_keyakinan(probabilities: dict[str, float]) -> None:
     if teratas - kedua < settings.MIN_CONFIDENCE_MARGIN:
         raise NotATomatoError(
             "Hasil model terlalu ambigu untuk dipastikan sebagai tomat. "
-            "Gunakan foto satu tomat dengan latar polos dan pencahayaan cukup.",
+            "Gunakan foto tomat dengan pencahayaan yang cukup.",
             code="ambiguous",
             hints=[
-                "Gunakan latar belakang polos yang kontras dengan tomat.",
                 "Hindari bayangan yang menutupi sebagian buah.",
-                "Pastikan hanya ada satu tomat dalam frame.",
+                "Pastikan tomat terlihat jelas dan tidak buram.",
             ],
             metric="margin",
             value=teratas - kedua,
@@ -261,109 +329,79 @@ def _periksa_bentuk(mask: np.ndarray | None) -> list[GuardFinding]:
     Dipanggil setelah model berjalan supaya gambar yang gagal segmentasi tetap
     mendapat jawaban (``bukan_tomat`` atau hasil bertanda) alih-alih 422 tanpa
     penjelasan visual.
+
+    Aturannya per objek: foto sah selama **ada minimal satu** blob yang
+    berbentuk tomat. Foto keranjang berisi banyak tomat yang menyentuh layak
+    dipakai — label tetap satu, mewakili tomat yang paling jelas di frame.
+    Latar belakang polos tidak disyaratkan; yang ditolak hanyalah foto yang
+    tidak memuat satu objek berbentuk tomat sama sekali.
     """
     if mask is None:
         return [
             GuardFinding(
                 code="mask_missing",
                 message=(
-                    "Objek tomat tidak terdeteksi. Pastikan foto berisi satu tomat "
-                    "di atas latar belakang polos dengan kontras yang cukup."
+                    "Objek tomat tidak terdeteksi pada foto. Pastikan warna "
+                    "tomat cukup jelas dan tidak tertutup benda lain."
                 ),
                 hints=[
-                    "Gunakan latar polos: kertas putih, meja kayu terang, atau nampan.",
+                    "Pastikan tomat tidak tertutup daun, tangan, atau wadah.",
                     "Hindari latar berwarna sama dengan tomat (mis. kain merah).",
-                    "Pastikan tomat tidak tertutup daun atau tangan.",
                 ],
             )
         ]
 
-    m = shape_metrics(mask)
+    scores = _blob_scores(mask)
 
-    if m["area_ratio"] < settings.MIN_OBJECT_RATIO:
+    if not scores:
         return [
             GuardFinding(
                 code="object_too_small",
                 message=(
                     "Objek tomat terlalu kecil atau tidak terdeteksi. "
-                    "Dekatkan kamera ke satu tomat."
+                    "Dekatkan kamera ke tomat."
                 ),
                 hints=[
-                    "Dekatkan kamera sampai tomat memenuhi sekitar setengah frame.",
+                    "Dekatkan kamera sampai tomat terlihat jelas.",
                     "Pastikan tomat tidak berada di ujung/tepi foto.",
-                    *_HINTS_FRAME[1:],
+                    *_HINTS_FRAME,
                 ],
                 metric="area_ratio",
-                value=m["area_ratio"],
-                threshold=settings.MIN_OBJECT_RATIO,
+                value=0.0,
+                threshold=settings.MIN_BLOB_AREA_RATIO,
             )
         ]
 
+    terbaik = _pilih_blob(scores)
+    pelanggaran = _pelanggaran(terbaik)
+
     findings: list[GuardFinding] = []
 
-    if m["area_ratio"] > settings.MAX_OBJECT_RATIO:
+    if terbaik["area_ratio"] > settings.MAX_OBJECT_RATIO:
         findings.append(
             GuardFinding(
                 code="object_too_large",
                 message=(
-                    "Objek terlalu memenuhi frame. Sisakan latar belakang polos "
-                    "agar tomat bisa dikenali."
+                    "Objek terlalu memenuhi frame sehingga tepinya tidak "
+                    "terlihat utuh."
                 ),
                 hints=_HINTS_CLOSE,
                 metric="area_ratio",
-                value=m["area_ratio"],
+                value=terbaik["area_ratio"],
                 threshold=settings.MAX_OBJECT_RATIO,
             )
         )
 
-    if m["circularity"] < settings.MIN_CIRCULARITY:
+    for metric, threshold in pelanggaran:
+        message, code = _METRIC_MESSAGES[metric]
         findings.append(
             GuardFinding(
-                code="shape_not_round",
-                message="Bentuk objek tidak menyerupai tomat (tidak cukup bulat).",
+                code=code,
+                message=message,
                 hints=_hints_shape(),
-                metric="circularity",
-                value=m["circularity"],
-                threshold=settings.MIN_CIRCULARITY,
-            )
-        )
-
-    if m["fill_ratio"] < settings.MIN_FILL_RATIO:
-        findings.append(
-            GuardFinding(
-                code="shape_too_concave",
-                message="Bentuk objek tidak menyerupai tomat (siluet terlalu berlekuk).",
-                hints=_hints_shape(),
-                metric="fill_ratio",
-                value=m["fill_ratio"],
-                threshold=settings.MIN_FILL_RATIO,
-            )
-        )
-
-    if m["solidity"] < settings.MIN_SOLIDITY:
-        findings.append(
-            GuardFinding(
-                code="shape_not_solid",
-                message="Bentuk objek tidak menyerupai tomat (siluet tidak padat).",
-                hints=_hints_shape(),
-                metric="solidity",
-                value=m["solidity"],
-                threshold=settings.MIN_SOLIDITY,
-            )
-        )
-
-    if (
-        m["aspect_ratio"] < settings.MIN_ASPECT_RATIO
-        or m["aspect_ratio"] > settings.MAX_ASPECT_RATIO
-    ):
-        findings.append(
-            GuardFinding(
-                code="shape_aspect",
-                message="Proporsi objek tidak menyerupai tomat (terlalu lonjong/pipih).",
-                hints=_hints_shape(),
-                metric="aspect_ratio",
-                value=m["aspect_ratio"],
-                threshold=settings.MAX_ASPECT_RATIO,
+                metric=metric,
+                value=terbaik[metric],
+                threshold=threshold,
             )
         )
 
@@ -388,10 +426,10 @@ def _keyakinan_finding(probabilities: dict[str, float]) -> GuardFinding | None:
             code="low_confidence",
             message=(
                 "Model tidak cukup yakin gambar ini berisi tomat "
-                f"(keyakinan {teratas:.0%}). Pastikan satu tomat terlihat jelas."
+                f"(keyakinan {teratas:.0%}). Pastikan tomat terlihat jelas."
             ),
             hints=[
-                "Ambil foto lebih dekat sehingga tomat mengisi sebagian besar frame.",
+                "Ambil foto lebih dekat sehingga tomat terlihat jelas.",
                 "Pastikan pencahayaan terang dan merata.",
                 "Hindari foto buram (blur) atau gerakan kamera.",
             ],
@@ -405,12 +443,11 @@ def _keyakinan_finding(probabilities: dict[str, float]) -> GuardFinding | None:
             code="ambiguous",
             message=(
                 "Hasil model terlalu ambigu untuk dipastikan sebagai tomat. "
-                "Gunakan foto satu tomat dengan latar polos dan pencahayaan cukup."
+                "Gunakan foto tomat dengan pencahayaan yang cukup."
             ),
             hints=[
-                "Gunakan latar belakang polos yang kontras dengan tomat.",
                 "Hindari bayangan yang menutupi sebagian buah.",
-                "Pastikan hanya ada satu tomat dalam frame.",
+                "Pastikan tomat terlihat jelas dan tidak buram.",
             ],
             metric="margin",
             value=teratas - kedua,

@@ -8,6 +8,7 @@ pytest.importorskip("cv2", reason="opencv-python tidak terpasang")
 import cv2
 
 from app.core.config import settings
+from app.services.image_processing import masking
 from app.services.tomato_guard import (
     NotATomatoError,
     ensure_tomato,
@@ -93,6 +94,73 @@ def test_mask_kosong_dilaporkan_bukan_diblokir() -> None:
         report = ensure_tomato(mask, PROBS_TOMAT)
         assert report.blocks_result is False
         assert report.findings
+
+
+def _mask_tomat_menyentuh(size: int = 224, jumlah: int = 4) -> np.ndarray:
+    """Beberapa tomat bulat berjajar yang saling menyentuh (keranjang)."""
+    mask = np.zeros((size, size), dtype=np.uint8)
+    radius = size // 8
+    jarak = int(radius * 1.7)
+    awal = size // 2 - jarak * (jumlah - 1) // 2
+    for i in range(jumlah):
+        cv2.circle(mask, (awal + i * jarak, size // 2), radius, 255, -1)
+    return mask
+
+
+def test_keranjang_banyak_tomat_lolos() -> None:
+    # Foto keranjang: tomat saling menyentuh, sehingga mask berisi satu blob
+    # gabungan yang lonjong/berlekuk. Foto tetap sah selama ada satu objek
+    # berbentuk tomat — dipisahkan dulu oleh segmentation.split_mask().
+    for jumlah in (2, 4, 5):
+        mask = masking.split_touching_blobs(_mask_tomat_menyentuh(jumlah=jumlah))
+        report = ensure_tomato(mask, PROBS_TOMAT)
+        assert report.passed, (jumlah, [f.code for f in report.findings])
+
+
+def test_metrik_keranjang_diambil_dari_satu_objek() -> None:
+    # Bukan metrik gabungan: satu baris 4 tomat yang menyentuh terlihat lonjong.
+    mask = np.zeros((224, 224), dtype=np.uint8)
+    radius, jarak = 28, 52
+    for i in range(4):
+        x = 112 + (i - 1.5) * jarak
+        cv2.circle(mask, (int(x), 112), radius, 255, -1)
+
+    gabungan = shape_metrics(mask)
+    terpisah = shape_metrics(masking.split_touching_blobs(mask))
+
+    assert gabungan["aspect_ratio"] > settings.MAX_ASPECT_RATIO
+    assert terpisah["solidity"] > 0.85
+    assert terpisah["aspect_ratio"] <= settings.MAX_ASPECT_RATIO
+
+
+def test_tomat_kecil_di_frame_tidak_lagi_ditolak_karena_luas() -> None:
+    # Foto dari jauh (tomat kecil di frame) tetap sah selama bulat.
+    mask = np.zeros((224, 224), dtype=np.uint8)
+    cv2.circle(mask, (112, 112), 14, 255, -1)
+    assert np.count_nonzero(mask) / mask.size < 0.02
+    report = ensure_tomato(mask, PROBS_TOMAT)
+    assert report.passed
+
+
+def test_hint_tidak_lagi_mensyaratkan_satu_tomat_atau_latar_polos() -> None:
+    mask_kosong = np.zeros((224, 224), dtype=np.uint8)
+    # Mask berlekuk: bentuknya tidak menyerupai tomat sehingga hints bentuk keluar.
+    mask_berlekuk = np.zeros((224, 224), dtype=np.uint8)
+    cv2.fillPoly(
+        mask_berlekuk,
+        [np.array([[40, 40], [120, 60], [60, 120], [180, 200], [150, 40]], np.int32)],
+        255,
+    )
+
+    laporan = [
+        *ensure_tomato(None, PROBS_TOMAT).findings,
+        *ensure_tomato(mask_kosong, PROBS_TOMAT).findings,
+        *ensure_tomato(mask_berlekuk, PROBS_TOMAT).findings,
+    ]
+    assert laporan
+    gabungan = " ".join(hint for finding in laporan for hint in finding.hints).lower()
+    assert "satu tomat" not in gabungan
+    assert "latar polos" not in gabungan
 
 
 def test_bentuk_lonjong_dilaporkan() -> None:

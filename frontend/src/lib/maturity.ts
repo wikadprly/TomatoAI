@@ -66,7 +66,7 @@ export const CLASS_META: Record<MaturityLevel, ClassMeta> = {
     badgeBgClass: "bg-neutral-100",
     badgeBorderClass: "border-neutral-300",
     description:
-      "Objek terdeteksi bukan tomat. Foto mungkin berisi buah lain (jeruk, apel), objek, atau latar belakang — coba unggah foto satu tomat.",
+      "Objek terdeteksi bukan tomat. Foto mungkin berisi buah lain (jeruk, apel), objek, atau latar belakang — coba unggah foto yang memperlihatkan tomat lebih jelas.",
   },
 };
 

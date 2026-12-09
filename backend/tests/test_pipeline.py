@@ -124,12 +124,14 @@ def test_pipeline_mengirim_guard_sebagai_temuan(monkeypatch):
 
     hasil = pipeline.classify_tomato(_bytes_gambar_lingkaran_merah())
 
-    assert hasil.label == "matang"
+    # Temuan bentuk + label kematangan -> diturunkan ke bukan_tomat.
+    assert hasil.label == "bukan_tomat"
     assert hasil.guard is not None
     assert hasil.guard.passed is False
+    assert hasil.guard.relabelled is True
     assert hasil.guard.findings[0].code == "shape_not_round"
-    assert hasil.guard.top_margin == pytest.approx(0.54)
-    assert hasil.guard.margin_warning is False
+    assert hasil.guard.top_margin == pytest.approx(0.05 - 0.72)
+    assert hasil.guard.margin_warning is True
 
 
 def test_pipeline_menandai_margin_tipis(monkeypatch):
@@ -151,3 +153,89 @@ def test_pipeline_menandai_margin_tipis(monkeypatch):
     assert hasil.guard is not None
     assert hasil.guard.top_margin == pytest.approx(0.09)
     assert hasil.guard.margin_warning is True
+
+
+def test_pipeline_relabel_ke_bukan_tomat_saat_bentuk_tidak_valid(monkeypatch):
+    """Foto orang/meja: kelas kematangan tidak boleh ditampilkan mentah-mentah."""
+    monkeypatch.setattr(pipeline, "model_is_ready", lambda: True)
+
+    finding = GuardFinding(
+        code="object_too_small",
+        message="Objek tomat terlalu kecil atau tidak terdeteksi.",
+        hints=["Dekatkan kamera."],
+        metric="area_ratio",
+        value=0.05,
+        threshold=0.10,
+    )
+
+    def predict_tiruan(image, color_analysis=None, mask=None, return_guard=False):
+        result = PredictionResponse(
+            label="mentah",
+            confidence=0.834,
+            probabilities={"mentah": 0.834, "setengah_matang": 0.154, "matang": 0.002, "bukan_tomat": 0.010},
+            color_analysis=color_analysis,
+        )
+        return (result, GuardReport(findings=(finding,))) if return_guard else result
+
+    monkeypatch.setattr(pipeline, "predict_label", predict_tiruan)
+
+    hasil = pipeline.classify_tomato(_bytes_gambar_lingkaran_merah())
+
+    assert hasil.label == "bukan_tomat"
+    # Keyakinan tidak boleh mengklaim model yakin: pakai probabilitas asli.
+    assert hasil.confidence == pytest.approx(0.010)
+    assert hasil.guard is not None
+    assert hasil.guard.relabelled is True
+    assert hasil.guard.findings[0].code == "object_too_small"
+    # Margin label final (bukan_tomat 0.010) vs pesaing (mentah 0.834) negatif.
+    assert hasil.guard.top_margin == pytest.approx(0.010 - 0.834, abs=1e-3)
+    assert hasil.guard.margin_warning is True
+
+
+def test_pipeline_tidak_relabel_bila_model_sudah_bukan_tomat(monkeypatch):
+    monkeypatch.setattr(pipeline, "model_is_ready", lambda: True)
+
+    finding = GuardFinding(
+        code="mask_missing",
+        message="Objek tomat tidak terdeteksi.",
+        hints=[],
+    )
+
+    def predict_tiruan(image, color_analysis=None, mask=None, return_guard=False):
+        result = PredictionResponse(
+            label="bukan_tomat",
+            confidence=0.71,
+            probabilities={"bukan_tomat": 0.71, "mentah": 0.20},
+            color_analysis=color_analysis,
+        )
+        return (result, GuardReport(findings=(finding,))) if return_guard else result
+
+    monkeypatch.setattr(pipeline, "predict_label", predict_tiruan)
+
+    hasil = pipeline.classify_tomato(_bytes_gambar_lingkaran_merah())
+
+    assert hasil.label == "bukan_tomat"
+    assert hasil.confidence == pytest.approx(0.71)
+    assert hasil.guard is not None
+    assert hasil.guard.relabelled is False
+
+
+def test_pipeline_tidak_relabel_saat_guard_bersih(monkeypatch):
+    monkeypatch.setattr(pipeline, "model_is_ready", lambda: True)
+
+    def predict_tiruan(image, color_analysis=None, mask=None, return_guard=False):
+        result = PredictionResponse(
+            label="matang",
+            confidence=0.92,
+            probabilities={"matang": 0.92, "mentah": 0.05},
+            color_analysis=color_analysis,
+        )
+        return (result, GuardReport()) if return_guard else result
+
+    monkeypatch.setattr(pipeline, "predict_label", predict_tiruan)
+
+    hasil = pipeline.classify_tomato(_bytes_gambar_lingkaran_merah())
+
+    assert hasil.label == "matang"
+    assert hasil.guard is not None
+    assert hasil.guard.relabelled is False

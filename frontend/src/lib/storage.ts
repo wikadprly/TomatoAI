@@ -94,6 +94,7 @@ function sanitizeGuard(value: unknown): GuardInfo | null {
     findings,
     top_margin: margin,
     margin_warning: Boolean(value.margin_warning),
+    relabelled: Boolean(value.relabelled),
   };
 }
 

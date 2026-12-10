@@ -53,9 +53,14 @@ const techStack = [
     desc: "Arsitektur Convolutional Neural Network (CNN) ringan dengan transfer learning, menerima input citra 224×224 piksel untuk klasifikasi 3 kelas kematangan plus kelas penolakan bukan_tomat.",
   },
   {
-    category: "Backend REST API",
+    category: "Inferensi di Browser",
+    tool: "TensorFlow.js",
+    desc: "Model MobileNetV2 yang sama dikonversi ke format TF.js dan dijalankan langsung di browser pengguna, sehingga demo publik tidak membutuhkan server GPU.",
+  },
+  {
+    category: "Backend REST API (pengembangan)",
     tool: "FastAPI",
-    desc: "API asinkron berkecepatan tinggi dengan validasi Pydantic, dokumentasi Swagger otomatis (/docs), dan integrasi pipeline end-to-end.",
+    desc: "API asinkron dengan validasi Pydantic, dokumentasi Swagger otomatis (/docs), dan pipeline end-to-end untuk eksperimen serta evaluasi model.",
   },
   {
     category: "Frontend Web",
@@ -84,7 +89,8 @@ export default function TentangPage() {
           pengolahan citra konvensional (segmentasi ruang warna HSV) untuk
           ekstraksi fitur warna serta model <em>deep learning</em>{" "}
           <strong>MobileNetV2</strong> untuk mengenali karakteristik visual yang
-          kompleks.
+          kompleks. Versi demo publik menjalankan model yang sama langsung di
+          browser memakai TensorFlow.js, tanpa server API.
         </p>
 
         <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50/60 p-4 text-xs leading-relaxed text-amber-900">

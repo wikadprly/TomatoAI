@@ -1,0 +1,25 @@
+{
+  "model_name": "mobilenetv2_tomat.keras",
+  "generated_at": "2026-11-04T01:29:33+00:00",
+  "image_size": 224,
+  "class_names": ["mentah", "setengah_matang", "matang", "bukan_tomat"],
+  "test_set_size": 767,
+  "accuracy": 0.9361147327249022,
+  "precision": 0.9305726063669736,
+  "recall": 0.9538807189542484,
+  "f1": 0.9412446554471995,
+  "confusion_matrix": [
+    [129, 7, 0, 0],
+    [16, 369, 20, 0],
+    [0, 6, 130, 0],
+    [0, 0, 0, 90]
+  ],
+  "per_class": [
+    { "label": "mentah", "precision": 0.8897, "recall": 0.9485, "f1": 0.9181, "support": 136 },
+    { "label": "setengah_matang", "precision": 0.966, "recall": 0.9111, "f1": 0.9377, "support": 405 },
+    { "label": "matang", "precision": 0.8667, "recall": 0.9559, "f1": 0.9091, "support": 136 },
+    { "label": "bukan_tomat", "precision": 1.0, "recall": 1.0, "f1": 1.0, "support": 90 }
+  ],
+  "input_mode": "original",
+  "guard_enabled": false
+}

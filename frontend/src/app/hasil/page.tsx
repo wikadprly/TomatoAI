@@ -164,9 +164,9 @@ export default function HasilPage() {
               Hasil Heuristik Warna (Browser, Offline) — Bukan Output AI
             </p>
             <p className="mt-0.5 text-xs text-amber-800">
-              Anda memilih analisis lokal karena backend MobileNetV2 tidak
-              terjangkau. Angka di bawah dihitung dari analisis warna HSV di
-              browser Anda.
+              Anda memilih analisis warna lokal. Angka di bawah dihitung dari
+              analisis warna HSV di browser Anda, tanpa menjalankan model
+              MobileNetV2.
             </p>
           </div>
         </div>

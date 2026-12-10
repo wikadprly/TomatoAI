@@ -97,9 +97,10 @@ export type GuardDetail = {
 /**
  * Asal sebuah hasil deteksi.
  *
- * - `model`      = output MobileNetV2 asli dari backend FastAPI.
+ * - `model`      = output MobileNetV2 asli, dijalankan di browser via
+ *                   TensorFlow.js (atau backend FastAPI saat pengembangan).
  * - `heuristic`  = analisis warna HSV sederhana di browser
- *                   (dipilih eksplisit oleh pengguna saat backend mati).
+ *                   (dipilih eksplisit oleh pengguna, bukan output AI).
  * - `demo`       = data sampel statis untuk pratinjau tampilan.
  */
 export type DetectionSource = "model" | "heuristic" | "demo";

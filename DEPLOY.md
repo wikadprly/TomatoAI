@@ -94,10 +94,11 @@ npm run build
 npm start                          # port 3000 (cek lokal)
 ```
 
-`next.config.ts` memakai `output: "standalone"` agar image Docker kecil;
-`npm start` tetap bekerja untuk pengecekan lokal (Next hanya mengeluarkan
-peringatan). Di dalam container, entry point-nya `node server.js` dari
-`.next/standalone` — sudah diatur `frontend/Dockerfile`.
+`next.config.ts` memakai `output: "standalone"` agar image Docker kecil
+(kecuali saat build Netlify, lihat 3.1); `npm start` tetap bekerja untuk
+pengecekan lokal (Next hanya mengeluarkan peringatan). Di dalam container,
+entry point-nya `node server.js` dari `.next/standalone` — sudah diatur
+`frontend/Dockerfile`.
 
 `.env.local` production contohnya:
 
@@ -106,6 +107,31 @@ NEXT_PUBLIC_API_BASE_URL=https://api-domain-kamu.com
 ```
 
 Backend harus mengizinkan origin frontend lewat `CORS_ORIGINS` (pisah koma).
+
+### 3.1 Deploy statis ke Netlify (tanpa backend)
+
+Branch `portofolio` memindahkan inferensi ke browser dengan TensorFlow.js.
+Netlify hanya menyajikan hasil **export statis**; tidak ada fungsi server,
+tidak butuh `NEXT_PUBLIC_API_BASE_URL`.
+
+- `frontend/public/model/` (~9,7 MB): `model.json` + 3 shard bobot.
+- `next.config.ts`: saat env `NETLIFY=true` memakai `output: "export"` +
+  `images.unoptimized`, sedangkan Docker tetap `standalone`.
+- `netlify.toml` (root): `base = "frontend"`, `publish = "out"`, plus header
+  keamanan dan `cache-control: immutable` untuk `/model/*`.
+
+```bash
+cd frontend
+# PowerShell: $env:NETLIFY="true"; npm run build
+NETLIFY=true npm run build
+cd ..
+netlify deploy --prod --dir frontend/out --no-build
+```
+
+Atau hubungkan repo di Netlify (build command `npm run build`, publish `out`,
+base `frontend`) agar setiap push ter-deploy otomatis. Catatan Windows: bila
+memakai CLI dari root repo, `netlify deploy --build` salah me-resolve folder
+`publish`; build dulu lalu pakai `--dir frontend/out --no-build` seperti di atas.
 
 ## 4. Verifikasi setelah deploy
 

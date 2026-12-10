@@ -23,3 +23,5 @@ datasets.zip
 
 # Backup files
 *~
+# Local Netlify folder
+.netlify

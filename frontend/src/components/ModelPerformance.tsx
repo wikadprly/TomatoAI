@@ -1,92 +1,20 @@
 "use client";
 
 import { motion, useReducedMotion } from "motion/react";
-import { useEffect, useState } from "react";
 import AnimatedNumber from "@/components/AnimatedNumber";
-import { ApiError, getModelInfo } from "@/lib/api";
+import metrics from "@/data/model-metrics.json";
 import { getClassMeta } from "@/lib/maturity";
 import type { ModelInfo } from "@/lib/types";
-
-type State =
-  | { status: "loading" }
-  | { status: "error"; message: string }
-  | { status: "ready"; info: ModelInfo };
 
 /**
  * Halaman performa model: akurasi, F1, dan confusion matrix dari test set.
  *
- * Semua angka berasal dari `GET /api/v1/model/info` (file metrics.json hasil
- * evaluasi), bukan hardcode — supaya halaman selalu sesuai model yang aktif.
+ * Angka dibundel dari `backend/models/metrics.json` (hasil evaluasi model yang
+ * sama dengan yang dikonversi ke TensorFlow.js), jadi tidak butuh backend.
  */
 export default function ModelPerformance() {
-  const [state, setState] = useState<State>({ status: "loading" });
-  // Menaikkan `attempt` memicu pengambilan ulang data (tombol "Coba lagi").
-  const [attempt, setAttempt] = useState(0);
   const reduceMotion = useReducedMotion();
-
-  useEffect(() => {
-    let cancelled = false;
-
-    getModelInfo()
-      .then((info) => {
-        if (!cancelled) setState({ status: "ready", info });
-      })
-      .catch((err: unknown) => {
-        if (cancelled) return;
-        const message =
-          err instanceof ApiError
-            ? err.message
-            : "Tidak dapat memuat metrik model dari server.";
-        setState({ status: "error", message });
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [attempt]);
-
-  const reload = () => {
-    setState({ status: "loading" });
-    setAttempt((value) => value + 1);
-  };
-
-  if (state.status === "loading") {
-    return (
-      <div className="space-y-4">
-        <div className="grid gap-3 sm:grid-cols-4">
-          {Array.from({ length: 4 }).map((_, index) => (
-            <div
-              key={index}
-              className="skeleton-shimmer h-24 rounded-2xl border border-neutral-200 bg-white"
-            />
-          ))}
-        </div>
-        <div className="skeleton-shimmer h-64 rounded-2xl border border-neutral-200 bg-white" />
-      </div>
-    );
-  }
-
-  if (state.status === "error") {
-    return (
-      <div className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-900">
-        <p className="font-semibold">Metrik model belum bisa dimuat</p>
-        <p className="mt-1 text-xs leading-relaxed">{state.message}</p>
-        <p className="mt-2 text-xs leading-relaxed text-amber-800">
-          Halaman ini membaca angka evaluasi dari backend. Pastikan server API
-          berjalan dan file <code>models/metrics.json</code> sudah dihasilkan.
-        </p>
-        <button
-          type="button"
-          onClick={reload}
-          className="mt-4 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-medium transition-colors hover:bg-amber-100"
-        >
-          Coba lagi
-        </button>
-      </div>
-    );
-  }
-
-  const { info } = state;
+  const info = metrics as ModelInfo;
   const matrixMax = Math.max(1, ...info.confusion_matrix.flat());
 
   return (

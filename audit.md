@@ -377,3 +377,52 @@ menghasilkan metadata `color_analysis`.
   413 kebesaran, segmentasi hijau/kuning.
 - Hasil akhir: backend **35 passed, 3 skipped**; frontend **lint 0 masalah,
   typecheck lolos**.
+
+---
+
+# 🔍 Tinjauan Ulang — 9 Desember 2026
+
+> Cakupan: seluruh `backend/app`, `frontend/src`, konfigurasi deploy, dan `models/metrics.json`.
+> Metode: pembacaan kode + menjalankan `pytest` backend.
+
+## Ringkasan verifikasi
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| Backend `pytest` | ✅ **69 passed**, 7 warnings (TF terpasang, tidak ada skip) |
+| Model (test set 767 citra) | accuracy 0.9361, macro-F1 0.9412, `bukan_tomat` 1.00/1.00 |
+| Frontend (Vitest/tsc) | belum dijalankan pada putaran ini |
+
+## Temuan baru (di luar audit lama)
+
+| # | Prioritas | Temuan | Lokasi |
+| --- | --- | --- | --- |
+| N1 | 🔴 P1 | Gambar korup melempar `UnidentifiedImageError` yang tidak ditangkap → respons **500**, seharusnya 400/422 | `preprocessing.py:28`, `predict.py:63-82` |
+| N2 | 🔴 P1 | Bila `file.size` `None`, seluruh file dibaca ke memori **sebelum** dicek ulang batas ukuran (risiko memory) | `predict.py:49-56` |
+| N3 | 🟠 P2 | Rate limit memakai `client.host` (IP proxy) → semua user berbagi kuota; state per-proses, tidak lintas worker | `rate_limit.py:67-69` |
+| N4 | 🟠 P2 | Angka test set tidak konsisten: README/config menyebut **677**, `metrics.json` berisi **767**; klaim kalibrasi guard jadi basi | `README.md:97`, `config.py:105`, `metrics.json:11` |
+| N5 | 🟡 P3 | Docstring & default training masih menyebut **3 kelas** padahal sistem 4 kelas | `training.py:37,41`, `dataset.py:54` |
+| N6 | 🟡 P3 | Heuristik client mengembalikan probabilitas hardcoded dan pada error diam-diam `"mentah" 0.92` (bisa disalahartikan output model) | `clientClassifier.ts:124-216` |
+| N7 | 🟡 P3 | Default `NEXT_PUBLIC_API_BASE_URL=localhost`; `netlify.toml` tidak mengatur backend — perlu dipastikan ter-inject saat build | `api.ts:10-11`, `netlify.toml` |
+| N8 | 🟡 P3 | `metrics.json` menyimpan path absolut mesin developer (sudah di-strip saat disajikan, tetapi bocor di repo) | `metrics.json:2`, `metrics.py:104-108` |
+
+## Rencana perbaikan & status (Des 2026)
+
+| # | Tugas | Prioritas | Status |
+| --- | --- | --- | --- |
+| N1 | Tangani gambar korup → 400/422, bukan 500 | 🔴 | ⬜ Belum |
+| N2 | Batasi baca upload bertahap (chunk) sebelum cek `MAX_UPLOAD_BYTES` | 🔴 | ⬜ Belum |
+| N3 | Rate limit pakai `X-Forwarded-For` + catatan shared store (Redis) | 🟠 | ⬜ Belum |
+| N4 | Samakan angka test set (677 vs 767) + verifikasi kalibrasi guard | 🟠 | ⬜ Belum |
+| N5 | Selaraskan docstring/default `training.py` & `dataset.py` ke 4 kelas | 🟡 | ⬜ Belum |
+| N6 | Harden `clientClassifier` (jangan "mentah" palsu saat error) | 🟡 | ⬜ Belum |
+| N7 | Verifikasi `NEXT_PUBLIC_API_BASE_URL` saat build (netlify/docker) | 🟡 | ⬜ Belum |
+| N8 | Bersihkan path absolut di `models/metrics.json` | 🟡 | ⬜ Belum |
+| — | Verifikasi akhir: `pytest` + `vitest`/`typecheck` setelah perbaikan | 🔴 | ⬜ Belum |
+
+## Kekuatan yang dipertahankan
+
+- Pipeline jujur: `INFERENCE_INPUT_MODE` (original/crop/segment) dapat diuji tanpa retrain.
+- UX transparan: sumber `model` / `heuristic` / `demo` dibedakan dan diberi banner.
+- Guard terstruktur: 422 membawa `code`, `hints`, `metric`, `value`, `threshold`.
+- Hardening dasar: CORS terbatas, rate limit, batas upload, generic-500 menutup detail internal.

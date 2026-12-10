@@ -1,0 +1,24 @@
+﻿# Konfigurasi Netlify untuk frontend Next.js (monorepo).
+# Inferensi berjalan di browser memakai TensorFlow.js (`frontend/public/model/`),
+# jadi deploy berupa situs statis tanpa backend maupun fungsi server.
+[build]
+  base = "frontend"
+  command = "npm run build"
+  publish = "out"
+
+[build.environment]
+  NODE_VERSION = "22"
+  NEXT_TELEMETRY_DISABLED = "1"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    X-Frame-Options = "DENY"
+    Permissions-Policy = "camera=(self), microphone=(), geolocation=()"
+
+[[headers]]
+  for = "/model/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"

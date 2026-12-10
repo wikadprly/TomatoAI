@@ -131,7 +131,7 @@ function withoutImage(item: DetectionRecord): DetectionRecord {
 /**
  * Simpan hasil deteksi terbaru dan tambahkan ke riwayat.
  *
- * `source` menandai asal hasil (model backend / heuristic browser / demo)
+ * `source` menandai asal hasil (MobileNetV2 / heuristic browser / demo)
  * supaya UI bisa menampilkannya dengan jujur — default "model".
  */
 export function saveDetectionResult(

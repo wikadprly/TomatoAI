@@ -76,10 +76,25 @@ class MemoryStorage implements Storage {
   }
 }
 
+/**
+ * Pasang satu instance MemoryStorage yang sama pada `window` dan `globalThis`.
+ *
+ * Kode aplikasi mengakses `localStorage` global, sementara test memakai
+ * `window.localStorage`; kalau keduanya objek berbeda, spy/mock pada test
+ * tidak mengenai modul yang diuji.
+ */
 function ensureStorage(name: "localStorage" | "sessionStorage") {
-  if (typeof globalThis[name] === "undefined") {
-    Object.defineProperty(globalThis, name, {
-      value: new MemoryStorage(),
+  const storage = new MemoryStorage();
+
+  Object.defineProperty(globalThis, name, {
+    value: storage,
+    writable: true,
+    configurable: true,
+  });
+
+  if (typeof window !== "undefined") {
+    Object.defineProperty(window, name, {
+      value: storage,
       writable: true,
       configurable: true,
     });

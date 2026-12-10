@@ -78,7 +78,7 @@ export default function SegmentationPanel({
             Pengolahan Citra — Apa yang Dilihat Model
           </h2>
           <p className="mt-0.5 text-xs text-neutral-600">
-            Hasil segmentasi OpenCV sebelum klasifikasi MobileNetV2.
+            Tahap pengolahan citra sebelum klasifikasi MobileNetV2.
           </p>
         </div>
         {inputMode && (
@@ -152,8 +152,8 @@ export default function SegmentationPanel({
               exit={{ opacity: 0 }}
               className="px-6 text-center text-xs text-neutral-500"
             >
-              Visual tahap ini tidak tersedia. Jalankan ulang deteksi dengan
-              backend aktif untuk melihat hasil segmentasi.
+              Visual tahap ini hanya tersedia pada mode backend. Klasifikasi di
+              browser memakai foto asli yang di-resize ke 224×224.
             </motion.p>
           )}
         </AnimatePresence>

@@ -3,10 +3,10 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ApiError, predictTomatoWithProgress } from "@/lib/api";
 import { saveDetectionResult } from "@/lib/storage";
 import { analyzeTomatoClientSide } from "@/lib/clientClassifier";
-import { compressImageForUpload, createThumbnail } from "@/lib/image";
+import { createThumbnail } from "@/lib/image";
+import { classifyTomatoLocal } from "@/lib/localModel";
 
 /** Helper ubah data URL ke File asli */
 function dataURLtoFile(dataurl: string, filename: string): File {
@@ -96,16 +96,6 @@ const samples: { type: "matang" | "setengah_matang" | "mentah"; label: string; d
     { type: "mentah", label: "Tomat Mentah", dot: "bg-mentah" },
   ];
 
-const METRIC_LABELS: Record<string, string> = {
-  area_ratio: "Luas objek",
-  circularity: "Kebulatan",
-  fill_ratio: "Kepadatan",
-  solidity: "Soliditas",
-  aspect_ratio: "Rasio aspek",
-  confidence: "Keyakinan model",
-  margin: "Selisih keyakinan",
-};
-
 type DropzoneError = {
   title: string;
   message: string;
@@ -114,63 +104,6 @@ type DropzoneError = {
   /** True bila analisis warna lokal boleh ditawarkan sebagai alternatif. */
   allowLocalFallback: boolean;
 };
-
-function buildGuardError(err: ApiError): DropzoneError {
-  const label = err.metric ? METRIC_LABELS[err.metric] : undefined;
-  const metric =
-    label && typeof err.value === "number"
-      ? {
-          label,
-          value: err.value,
-          threshold: err.threshold ?? undefined,
-        }
-      : undefined;
-
-  return {
-    title: "Foto belum bisa diproses",
-    message: err.message,
-    hints: err.hints,
-    metric,
-    allowLocalFallback: false,
-  };
-}
-
-function buildTransportError(err: ApiError): DropzoneError {
-  if (err.status === 429) {
-    return {
-      title: "Server sedang sibuk",
-      message: err.message,
-      hints: [
-        "Tunggu sekitar satu menit lalu coba lagi.",
-        "Hindari menekan tombol klasifikasi berulang kali.",
-      ],
-      allowLocalFallback: true,
-    };
-  }
-
-  if (err.status === 503) {
-    return {
-      title: "Server model belum siap",
-      message: err.message,
-      hints: [
-        "Server menerima permintaan tetapi model belum selesai dimuat.",
-        "Tunggu beberapa detik lalu coba lagi.",
-      ],
-      allowLocalFallback: true,
-    };
-  }
-
-  return {
-    title: "Server model tidak terjangkau",
-    message: err.message,
-    hints: [
-      "Pastikan backend berjalan di alamat yang dikonfigurasi.",
-      "Periksa koneksi jaringan Anda.",
-      "Anda bisa memakai analisis warna lokal di bawah sebagai alternatif (bukan AI).",
-    ],
-    allowLocalFallback: true,
-  };
-}
 
 export default function ImageDropzone() {
   const router = useRouter();
@@ -203,8 +136,7 @@ export default function ImageDropzone() {
   const handleFileChange = (file: File | undefined) => {
     if (!file) return;
 
-    // Validasi mengikuti allowlist backend (image/jpeg, image/png, image/webp)
-    // supaya file yang lolos di sini tidak ditolak 415 oleh server.
+    // Batasi ke format gambar yang didukung browser dan dataset model.
     const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
     const extOk = /\.(jpe?g|png|webp)$/i.test(file.name);
     const typeOk =
@@ -222,8 +154,8 @@ export default function ImageDropzone() {
       return;
     }
 
-    // Samakan tipe non-standar "image/jpg" ke "image/jpeg" agar diterima
-    // backend (File.type tidak bisa diubah langsung, jadi dibuat File baru).
+    // Samakan tipe non-standar "image/jpg" ke "image/jpeg" agar konsisten
+    // saat file disimpan (File.type tidak bisa diubah langsung).
     const normalized =
       file.type === "image/jpg"
         ? new File([file], file.name, {
@@ -363,41 +295,34 @@ export default function ImageDropzone() {
   };
 
   const handleSubmit = async () => {
-    if (!selectedFile) return;
+    if (!selectedFile || !previewUrl) return;
 
     setPhase("uploading");
     setUploadPercent(0);
     setError(null);
 
     try {
-      // Kompres dulu: model hanya butuh 224x224, tidak perlu mengirim 5 MB.
-      const uploadFile = await compressImageForUpload(selectedFile);
-
-      const result = await predictTomatoWithProgress(uploadFile, (percent) => {
+      // Siapkan model sekali per sesi, lalu jalankan inferensi MobileNetV2
+      // langsung di browser — tidak ada foto yang dikirim ke server.
+      const result = await classifyTomatoLocal(previewUrl, (percent) => {
         setUploadPercent(percent);
-        if (percent >= 100) setPhase("analyzing");
+        if (percent >= 80) setPhase("analyzing");
       });
 
-      const thumbnail = await createThumbnail(previewUrl ?? "");
-      saveDetectionResult(result, thumbnail, selectedFile.name);
+      const thumbnail = await createThumbnail(previewUrl);
+      saveDetectionResult(result, thumbnail, selectedFile.name, "model");
       router.push("/hasil");
     } catch (err: unknown) {
-      if (err instanceof ApiError) {
-        setError(
-          err.status === 422 || err.status === 413 || err.status === 415 || err.status === 400
-            ? buildGuardError(err)
-            : buildTransportError(err)
-        );
-        return;
-      }
-
-      // Error tak terduga (bukan dari API): jangan diam-diam memberi hasil.
       console.error("Gagal memproses foto:", err);
       setError({
-        title: "Terjadi kesalahan",
+        title: "Gagal menganalisis foto",
         message:
           err instanceof Error ? err.message : "Gagal memproses gambar.",
-        hints: ["Coba unggah ulang foto."],
+        hints: [
+          "Muat ulang halaman lalu coba lagi — model perlu diunduh sekali per sesi.",
+          "Pastikan browser mendukung WebGL dan tidak memblokir aset dari situs ini.",
+          "Anda juga bisa memakai analisis warna lokal (tanpa AI) sebagai alternatif.",
+        ],
         allowLocalFallback: true,
       });
     } finally {
@@ -440,8 +365,10 @@ export default function ImageDropzone() {
 
   const busyLabel =
     phase === "uploading"
-      ? `Mengunggah foto… ${uploadPercent}%`
-      : "Menganalisis foto di server…";
+      ? uploadPercent > 0
+        ? `Menyiapkan model di browser… ${uploadPercent}%`
+        : "Memuat model MobileNetV2…"
+      : "Menganalisis foto dengan MobileNetV2…";
 
   return (
     <div className="space-y-5">
@@ -795,7 +722,7 @@ function Spinner() {
 /**
  * Overlay "sedang menganalisis": garis pemindai bergerak di atas foto.
  *
- * Memberi umpan balik visual bahwa foto sedang diproses server, bukan macet.
+ * Memberi umpan balik visual bahwa foto sedang diproses di browser, bukan macet.
  */
 function ScanOverlay({ label }: { label: string }) {
   return (
@@ -804,7 +731,9 @@ function ScanOverlay({ label }: { label: string }) {
       <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-4 text-center text-white">
         <Spinner />
         <p className="text-xs font-semibold">{label}</p>
-        <p className="text-[11px] text-white/80">MobileNetV2 + Segmentasi HSV</p>
+        <p className="text-[11px] text-white/80">
+          MobileNetV2 · TensorFlow.js (di browser)
+        </p>
       </div>
     </div>
   );

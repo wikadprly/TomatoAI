@@ -28,7 +28,7 @@ const TABS: { id: TabId; label: string; hint: string }[] = [
   {
     id: "input",
     label: "Input Model",
-    hint: "Citra persis yang diterima MobileNetV2 setelah tahap segmentasi dan ROI.",
+    hint: "Citra 224×224 yang benar-benar dikirim ke MobileNetV2 (mode original: foto di-resize tanpa crop).",
   },
   {
     id: "overlay",
@@ -152,8 +152,9 @@ export default function SegmentationPanel({
               exit={{ opacity: 0 }}
               className="px-6 text-center text-xs text-neutral-500"
             >
-              Visual tahap ini hanya tersedia pada mode backend. Klasifikasi di
-              browser memakai foto asli yang di-resize ke 224×224.
+              Mask objek tidak terdeteksi pada foto ini, jadi visual segmentasi
+              tidak tersedia. Klasifikasi tetap memakai foto asli yang
+              di-resize ke 224×224.
             </motion.p>
           )}
         </AnimatePresence>

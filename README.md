@@ -3,10 +3,11 @@
 **Klasifikasi Tingkat Kematangan Tomat Menggunakan Pengolahan Citra dan MobileNetV2**
 
 > **Catatan portofolio:** Branch `portofolio` adalah versi demo portofolio, **bukan**
-> versi pengumpulan tugas. Pada branch ini inferensi MobileNetV2 berjalan
-> sepenuhnya di browser memakai TensorFlow.js dan di-deploy sebagai situs statis
-> tanpa backend: <https://tomatoai-tomat.netlify.app>. Versi tugas (backend
-> FastAPI + segmentasi OpenCV) tetap tersedia di branch `dev`.
+> versi pengumpulan tugas. Pada branch ini inferensi MobileNetV2 dan segmentasi
+> HSV + morfologi berjalan sepenuhnya di browser memakai TensorFlow.js/canvas,
+> lalu di-deploy sebagai situs statis tanpa backend:
+> <https://tomatoai-tomat.netlify.app>. Versi tugas (backend FastAPI + OpenCV)
+> tetap tersedia di branch `dev`.
 
 TomatoAI merupakan prototype aplikasi berbasis web untuk mengklasifikasikan tingkat kematangan tomat menjadi tiga kategori:
 

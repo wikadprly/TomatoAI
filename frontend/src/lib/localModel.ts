@@ -10,6 +10,7 @@
 
 import * as tf from "@tensorflow/tfjs";
 import { analyzeTomatoClientSide } from "./clientClassifier";
+import { segmentTomatoImage } from "./localSegmentation";
 import { CLASS_ORDER } from "./maturity";
 import type { MaturityLevel, PredictionResponse } from "./types";
 
@@ -123,10 +124,11 @@ function imageToTensor(image: HTMLImageElement): tf.Tensor4D {
 /**
  * Klasifikasikan satu foto tomat di browser.
  *
- * Probabilitas berasal dari MobileNetV2 (TF.js). Analisis warna HSV tetap
- * dihitung dari canvas untuk metadata di halaman hasil; bila heuristik tidak
- * bisa membaca objek, `color_analysis` bernilai null dan hasil model tetap
- * dikembalikan.
+ * Probabilitas berasal dari MobileNetV2 (TF.js). Segmentasi HSV juga
+ * dijalankan di canvas 224x224 untuk menghasilkan mask, input model, dan
+ * overlay kontur; bila mask kosong, artefak visual bernilai null tetapi
+ * hasil model tetap dikembalikan. Analisis warna memakai mask yang sama,
+ * dengan fallback heuristik bila segmentasi tidak menemukan objek.
  */
 export async function classifyTomatoLocal(
   dataUrl: string,
@@ -138,6 +140,15 @@ export async function classifyTomatoLocal(
 
   onProgress?.(82);
   const image = await loadImage(dataUrl);
+
+  let segmentationResult: ReturnType<typeof segmentTomatoImage> = null;
+  try {
+    onProgress?.(84);
+    segmentationResult = segmentTomatoImage(image);
+  } catch {
+    segmentationResult = null;
+  }
+
   const input = imageToTensor(image);
 
   let scores: number[];
@@ -174,12 +185,15 @@ export async function classifyTomatoLocal(
     }
   });
 
-  let colorAnalysis: PredictionResponse["color_analysis"] = null;
-  try {
-    const heuristic = await analyzeTomatoClientSide(dataUrl);
-    colorAnalysis = heuristic.color_analysis ?? null;
-  } catch {
-    colorAnalysis = null;
+  let colorAnalysis: PredictionResponse["color_analysis"] =
+    segmentationResult?.colorAnalysis ?? null;
+  if (!colorAnalysis) {
+    try {
+      const heuristic = await analyzeTomatoClientSide(dataUrl);
+      colorAnalysis = heuristic.color_analysis ?? null;
+    } catch {
+      colorAnalysis = null;
+    }
   }
 
   onProgress?.(100);
@@ -189,8 +203,14 @@ export async function classifyTomatoLocal(
     confidence: best < 0 ? 0 : best,
     probabilities,
     color_analysis: colorAnalysis,
-    segmentation: null,
-    shape_metrics: null,
+    segmentation: segmentationResult
+      ? {
+          mask_png: segmentationResult.mask_png,
+          model_input_jpeg: segmentationResult.model_input_jpeg,
+          overlay_jpeg: segmentationResult.overlay_jpeg,
+        }
+      : null,
+    shape_metrics: segmentationResult?.metrics ?? null,
     input_mode: "original",
   };
 }
